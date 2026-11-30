@@ -405,9 +405,6 @@
         <div class="list-head">
           <div class="stack-tight">
             <span class="chip">${esc(THEME_LABELS[list.theme] || 'Mixed')}</span>
-            <div class="members" aria-label="Members">
-              ${list.members.map((m) => `<span class="member">${esc(m.displayName)}${m.isOwner ? ' · owner' : ''}</span>`).join('')}
-            </div>
           </div>
           <div class="invite-box">
             <div class="muted small">Invite code</div>
@@ -465,6 +462,27 @@
             </div>
           </form>`)}
       </div>
+
+      ${panel(`Members (${list.members.length})`, 'Who is in this list, and what each person has added.', `
+        <ul class="member-list">
+          ${list.members.map((m) => `
+            <li class="member-row">
+              <a class="member-link" href="#/people/${m.id}">
+                <span class="avatar" aria-hidden="true">${esc((m.displayName || '?').charAt(0).toUpperCase())}</span>
+                <span class="who">
+                  <b>${esc(m.displayName)}</b>
+                  ${m.isOwner ? '<span class="tag">Owner</span>' : ''}${m.isMe ? '<span class="tag">You</span>' : ''}
+                  <span class="sub small">@${esc(m.username)}</span>
+                </span>
+              </a>
+              <span class="contrib">
+                <span><b>${m.ideas}</b> idea${m.ideas === 1 ? '' : 's'}</span>
+                <span><b>${m.ideasDone}</b> done</span>
+                <span><b>${m.votes}</b> vote${m.votes === 1 ? '' : 's'}</span>
+                <span><b>${m.comments}</b> comment${m.comments === 1 ? '' : 's'}</span>
+              </span>
+            </li>`).join('')}
+        </ul>`)}
 
       ${panel('Invite a friend', 'Free lists hold up to 5 people. Larger groups need a paid membership.', `
         <form id="invite-form" class="row">

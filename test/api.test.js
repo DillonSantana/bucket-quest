@@ -745,6 +745,37 @@ describe('demo seed data', () => {
   });
 });
 
+describe('members with contributions', () => {
+  test('each member shows what they have added on the list', async () => {
+    const host = await registerUser('Host2');
+    const guest = await registerUser('Guest2');
+    const created = await call('POST', '/api/lists', { token: host.token, body: { name: 'Contrib check' } });
+    const listId = created.data.id;
+    const code = (await call('GET', `/api/lists/${listId}`, { token: host.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: guest.token, body: { code } });
+
+    const hostIdea = (await call('POST', `/api/lists/${listId}/items`, { token: host.token, body: { title: 'Host idea' } })).data;
+    const guestIdea = (await call('POST', `/api/lists/${listId}/items`, { token: guest.token, body: { title: 'Guest idea' } })).data;
+    await call('PATCH', `/api/items/${guestIdea.id}`, { token: guest.token, body: { done: true } });
+    await call('POST', `/api/items/${hostIdea.id}/vote`, { token: guest.token });
+    await call('POST', `/api/items/${hostIdea.id}/comments`, { token: guest.token, body: { body: 'Yes!' } });
+    await call('POST', `/api/items/${guestIdea.id}/comments`, { token: guest.token, body: { body: 'Me too' } });
+
+    const detail = await call('GET', `/api/lists/${listId}`, { token: guest.token });
+    const byName = Object.fromEntries(detail.data.members.map((m) => [m.displayName, m]));
+    assert.equal(byName.Host2.ideas, 1);
+    assert.equal(byName.Host2.votes, 0);
+    assert.equal(byName.Host2.comments, 0);
+    assert.equal(byName.Guest2.ideas, 1);
+    assert.equal(byName.Guest2.ideasDone, 1);
+    assert.equal(byName.Guest2.votes, 1);
+    assert.equal(byName.Guest2.comments, 2);
+    assert.equal(byName.Guest2.isMe, true);
+    assert.equal(byName.Host2.isOwner, true);
+    assert.equal(byName.Host2.username, host.username);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

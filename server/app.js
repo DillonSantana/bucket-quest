@@ -360,12 +360,23 @@ function createApp({
 
   add('GET', '/api/lists/:id', async ({ params, user }) => {
     const list = requireMember(user.id, params.id);
+    // Each member with what they have contributed to this list.
     const members = all(
-      `SELECT u.id, u.display_name AS displayName
+      `SELECT u.id, u.username, u.display_name AS displayName,
+              (SELECT COUNT(*) FROM items i WHERE i.list_id = m.list_id AND i.created_by = u.id) AS ideas,
+              (SELECT COUNT(*) FROM items i WHERE i.list_id = m.list_id AND i.created_by = u.id AND i.done = 1) AS ideasDone,
+              (SELECT COUNT(*) FROM votes v JOIN items i ON i.id = v.item_id WHERE i.list_id = m.list_id AND v.user_id = u.id) AS votes,
+              (SELECT COUNT(*) FROM comments c JOIN items i ON i.id = c.item_id WHERE i.list_id = m.list_id AND c.user_id = u.id) AS comments
        FROM list_members m JOIN users u ON u.id = m.user_id
        WHERE m.list_id = ? ORDER BY m.joined_at, u.id`,
       list.id,
-    ).map((m) => ({ ...m, isOwner: m.id === list.ownerId }));
+    ).map((m) => ({
+      ...m,
+      isOwner: m.id === list.ownerId,
+      isMe: m.id === user.id,
+      ideas: Number(m.ideas), ideasDone: Number(m.ideasDone),
+      votes: Number(m.votes), comments: Number(m.comments),
+    }));
     return {
       id: list.id,
       name: list.name,
