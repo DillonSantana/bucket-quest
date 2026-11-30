@@ -900,9 +900,6 @@
     }));
   }
 
-  // ---------- guided walkthrough (for demos) ----------
-
-  // Each step opens the right section, points at one thing, and says what it is for.
   const TOUR = [
     { hash: '#/lists', selector: '.list-card', h1: 'Your lists',
       title: 'Your lists', text: 'Each trip or event lives in a list. Current lists come first, and past ones sit below.' },
@@ -924,14 +921,18 @@
       title: 'Your profile', text: 'Your current and past bucket lists, and your account, are on this page.' },
   ];
 
+  // ---------- guided walkthrough (for demos) ----------
+
   let tourIndex = -1;
+  let tourTarget = null;
+  let tourBusy = false;
   const tourEl = document.createElement('div');
   tourEl.id = 'tour';
   tourEl.className = 'tour hidden';
   tourEl.innerHTML = `
     <div class="tour-spot" aria-hidden="true"></div>
     <section class="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-title" aria-live="polite">
-      <p class="tour-count muted small"></p>
+      <p class="tour-count"></p>
       <h2 id="tour-title"></h2>
       <p class="tour-text"></p>
       <div class="tour-actions">
@@ -945,90 +946,157 @@
   const tourSpot = tourEl.querySelector('.tour-spot');
   const tourCard = tourEl.querySelector('.tour-card');
 
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const reduceTourMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const waitFor = async (test, ms = 5000) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
       const found = test();
       if (found) return found;
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await sleep(80);
     }
     return null;
   };
 
-  function placeTour(el) {
-    const r = el.getBoundingClientRect();
+  // Spotlight: a padded box around the target.
+  function placeSpot(r) {
     const pad = 8;
-    tourSpot.style.left = `${Math.max(0, r.left - pad)}px`;
-    tourSpot.style.top = `${Math.max(0, r.top - pad)}px`;
+    tourSpot.style.left = `${r.left - pad}px`;
+    tourSpot.style.top = `${r.top - pad}px`;
     tourSpot.style.width = `${r.width + pad * 2}px`;
     tourSpot.style.height = `${r.height + pad * 2}px`;
-    // Put the card on the side away from the spotlight, so it never covers it.
-    const onRight = r.left + r.width / 2 > innerWidth / 2;
-    tourCard.style.left = onRight ? '24px' : 'auto';
-    tourCard.style.right = onRight ? 'auto' : '24px';
   }
 
-  async function showTourStep(i) {
-    if (i < 0) return showTourStep(0);
-    if (i >= TOUR.length) return endTour();
-    const step = TOUR[i];
-    tourIndex = i;
+  // Card: beside the target when there is room (right, left, below, above), aligned to it,
+  // and never over it. Falls back to the bottom corner when nothing fits.
+  function placeCard(r) {
+    const gap = 18;
+    const margin = 12;
+    const W = tourCard.offsetWidth;
+    const H = tourCard.offsetHeight;
+    const vw = innerWidth;
+    const vh = innerHeight;
+    const midY = r.top + r.height / 2 - H / 2;
+    const midX = r.left + r.width / 2 - W / 2;
+    const options = [
+      { left: r.right + gap, top: midY },
+      { left: r.left - gap - W, top: midY },
+      { left: midX, top: r.bottom + gap },
+      { left: midX, top: r.top - gap - H },
+    ];
+    const fits = (o) => o.left >= margin && o.left + W <= vw - margin
+      && o.top >= margin && o.top + H <= vh - margin;
+    const pick = options.find(fits) || { left: vw - W - 24, top: vh - H - 24 };
+    tourCard.style.left = `${Math.max(margin, Math.min(pick.left, vw - W - margin))}px`;
+    tourCard.style.top = `${Math.max(margin, Math.min(pick.top, vh - H - margin))}px`;
+  }
 
-    if (step.openFirstList) {
-      if (!location.hash.startsWith('#/lists/')) {
-        const first = document.querySelector('.list-card');
-        if (first) first.click();
-      }
-    } else if (step.hash && location.hash !== step.hash) {
-      location.hash = step.hash;
+  function placeTour(instant = false) {
+    if (!tourTarget || tourIndex < 0) return;
+    const r = tourTarget.getBoundingClientRect();
+    if (instant) tourEl.classList.add('instant');
+    placeSpot(r);
+    placeCard(r);
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => tourEl.classList.remove('instant')));
+  }
+
+  // Keep the spotlight and card on the target while the page scrolls or the window resizes.
+  let trackFrame = 0;
+  const trackTour = () => {
+    cancelAnimationFrame(trackFrame);
+    trackFrame = requestAnimationFrame(() => placeTour(true));
+  };
+  window.addEventListener('scroll', () => { if (tourIndex >= 0) trackTour(); }, { capture: true, passive: true });
+  window.addEventListener('resize', () => { if (tourIndex >= 0) trackTour(); });
+
+  // Text changes fade out and back in, so the card never snaps to new words.
+  async function setCardText(step, i) {
+    const swap = !tourEl.classList.contains('hidden') && !reduceTourMotion();
+    if (swap) {
+      tourCard.classList.add('swap');
+      await sleep(170);
     }
-
-    const target = await waitFor(() => {
-      const el = document.querySelector(step.selector);
-      const headingOk = !step.h1 || document.querySelector('#app h1')?.textContent.includes(step.h1);
-      const visible = el && el.getBoundingClientRect().width > 0;
-      return el && headingOk && visible ? el : null;
-    });
-    if (!target) return showTourStep(step.back ? i - 1 : i + 1); // skip what cannot be shown here
-
-    target.scrollIntoView({ block: 'center', behavior: 'auto' });
-    tourEl.classList.remove('hidden');
     tourEl.querySelector('.tour-count').textContent = `Step ${i + 1} of ${TOUR.length}`;
     tourEl.querySelector('#tour-title').textContent = step.title;
     tourEl.querySelector('.tour-text').textContent = step.text;
     tourEl.querySelector('[data-tour="back"]').disabled = i === 0;
     tourEl.querySelector('[data-tour="next"]').textContent = i === TOUR.length - 1 ? 'Finish' : 'Next';
-    placeTour(target);
-    tourEl.querySelector('[data-tour="next"]').focus({ preventScroll: true });
-    tourEl.dataset.target = step.selector;
+    tourCard.classList.remove('swap');
+  }
+
+  async function showTourStep(i) {
+    if (tourBusy) return;
+    if (i >= TOUR.length) return endTour();
+    if (i < 0) i = 0;
+    tourBusy = true;
+    try {
+      const step = TOUR[i];
+      if (step.openFirstList) {
+        if (!location.hash.startsWith('#/lists/')) {
+          const first = document.querySelector('.list-card');
+          if (first) first.click();
+        }
+      } else if (step.hash && location.hash !== step.hash) {
+        location.hash = step.hash;
+      }
+
+      const target = await waitFor(() => {
+        const el = document.querySelector(step.selector);
+        const headingOk = !step.h1 || document.querySelector('#app h1')?.textContent.includes(step.h1);
+        return el && headingOk && el.getBoundingClientRect().width > 0 ? el : null;
+      });
+      if (!target) {
+        // This step cannot be shown here (for example, the goal panel on a narrow window).
+        tourBusy = false;
+        return showTourStep(i + 1);
+      }
+
+      const wasOpen = !tourEl.classList.contains('hidden');
+      tourIndex = i;
+      tourTarget = target;
+
+      // Bring the target into view smoothly, then place the spotlight and card on it.
+      const rect = target.getBoundingClientRect();
+      const inView = rect.top >= 80 && rect.bottom <= innerHeight - 20;
+      if (!inView) {
+        target.scrollIntoView({ block: 'center', behavior: reduceTourMotion() ? 'auto' : 'smooth' });
+        await sleep(reduceTourMotion() ? 0 : 420);
+      }
+
+      if (!wasOpen) {
+        tourEl.classList.remove('hidden');
+        placeTour(true);
+      }
+      await setCardText(step, i);
+      placeTour();
+      tourCard.querySelector('[data-tour="next"]').focus({ preventScroll: true });
+    } finally {
+      tourBusy = false;
+    }
   }
 
   function startTour() {
-    tourIndex = 0;
     showTourStep(0);
   }
 
   function endTour() {
     tourEl.classList.add('hidden');
     tourIndex = -1;
+    tourTarget = null;
   }
 
   tourEl.addEventListener('click', (e) => {
     const action = e.target.closest('[data-tour]')?.dataset.tour;
     if (action === 'next') showTourStep(tourIndex + 1);
-    if (action === 'back') showTourStep(tourIndex - 1);
+    if (action === 'back' && tourIndex > 0) showTourStep(tourIndex - 1);
     if (action === 'skip') endTour();
   });
   document.addEventListener('keydown', (e) => {
     if (tourIndex < 0) return;
     if (e.key === 'Escape') endTour();
     if (e.key === 'ArrowRight') showTourStep(tourIndex + 1);
-    if (e.key === 'ArrowLeft') showTourStep(tourIndex - 1);
-  });
-  window.addEventListener('resize', () => {
-    if (tourIndex < 0) return;
-    const el = document.querySelector(TOUR[tourIndex].selector);
-    if (el) placeTour(el);
+    if (e.key === 'ArrowLeft' && tourIndex > 0) showTourStep(tourIndex - 1);
   });
 
   // ---------- router ----------
