@@ -112,6 +112,7 @@ function openDb(file) {
   addColumnIfMissing(db, 'lists', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'items', 'completed_by', 'completed_by INTEGER');
   addColumnIfMissing(db, 'users', 'yearly_goal', 'yearly_goal INTEGER');
+  addColumnIfMissing(db, 'lists', 'area', 'area TEXT');
   return db;
 }
 

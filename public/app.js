@@ -326,6 +326,9 @@
                 <option value="mixed" selected>Mixed</option>
               </select>
             </label>
+            <label class="wide">Area (city or region)
+              <input name="area" maxlength="80" placeholder="For example, Lisbon or Scottish Highlands">
+            </label>
             <label class="wide">Description (optional)
               <input name="description" maxlength="500" placeholder="What is this list for?">
             </label>
@@ -462,6 +465,11 @@
     return panel('Idea helper',
       'Suggestions come from the AI assistant. Check prices and opening times before you book.',
       `<form id="ai-form" class="row">
+         <div class="grow">
+           <label>Area (ideas stay here)
+             <input name="area" required maxlength="80" value="${esc(list.area || '')}" placeholder="For example, Lisbon">
+           </label>
+         </div>
          <div class="grow">
            <label>What are you after? (optional)
              <input name="request" maxlength="300" value="${esc(state.aiRequest)}"
@@ -676,7 +684,7 @@
     return `
       <label>Add to which list?
         <select id="${id}" name="listId">
-          ${lists.map((l) => `<option value="${l.id}" ${String(l.id) === chosen ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+          ${lists.map((l) => `<option value="${l.id}" data-area="${esc(l.area || '')}" ${String(l.id) === chosen ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
         </select>
       </label>`;
   }
@@ -797,6 +805,9 @@
         </form>` : '<p class="muted">Nothing to add to yet.</p>')}
       ${panel('Get event ideas', 'The AI assistant suggests events that fit the list. Check dates and prices before you buy.', hasLists ? `
         <form id="event-ai-form" class="form-grid">
+          <label class="wide">Area (events stay here)
+            <input name="area" required maxlength="80" value="${esc((lists.find((l) => String(l.id) === String(state.pickedListId)) || lists[0]).area || '')}" placeholder="For example, Porto">
+          </label>
           <label class="wide">What kind of events? (optional)
             <input name="request" maxlength="300" placeholder="For example, live music or outdoor festivals this summer">
           </label>
@@ -1504,6 +1515,7 @@
       }
       if (form.id === 'ai-form') {
         state.aiRequest = data.request || '';
+        await api('PATCH', `/api/lists/${listId}`, { area: data.area || '' });
         showLoader('ai-results');
         const result = await api('POST', `/api/lists/${listId}/ai/suggestions`, { request: state.aiRequest });
         state.aiResults = result.suggestions;
@@ -1532,6 +1544,7 @@
       if (form.id === 'event-ai-form') {
         state.pickedListId = data.listId;
         const request = (data.request || '').trim();
+        await api('PATCH', `/api/lists/${data.listId}`, { area: data.area || '' });
         showLoader('event-ideas');
         const result = await api('POST', `/api/lists/${data.listId}/ai/suggestions`, {
           request: request ? `Events: ${request}` : 'Events: concerts, festivals, matches and shows',
@@ -1561,6 +1574,12 @@
   });
 
   app.addEventListener('change', async (e) => {
+    if (e.target.id === 'event-ai-list') {
+      const area = e.target.selectedOptions[0]?.dataset.area || '';
+      const input = document.querySelector('#event-ai-form input[name="area"]');
+      if (input) input.value = area;
+      return;
+    }
     if (e.target.id !== 'photo-input') return;
     const file = e.target.files && e.target.files[0];
     e.target.value = '';

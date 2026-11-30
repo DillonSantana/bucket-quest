@@ -10,6 +10,7 @@ const { createOllamaClient, LlmUnavailable } = require('../server/ollama');
 
 let aiMode = 'ok'; // 'ok' | 'offline'
 const researchPrompts = [];
+const suggestionPrompts = [];
 const fakeOllama = {
   model: 'llama3.2',
   async status() {
@@ -35,6 +36,7 @@ const fakeOllama = {
       return { summary: 'Sample flights are cheapest; the harbour hotel is the best value.', highlights: ['Fly early', 'Book the harbour hotel', 'x'.repeat(300)] };
     }
     if (prompt.includes('"suggestions"')) {
+      suggestionPrompts.push(prompt);
       return {
         suggestions: [
           { title: 'Hike the Dolomites', location: 'Italy', category: 'outdoors', why: 'Stunning views.' },
@@ -335,7 +337,7 @@ describe('AI assistant routes', () => {
   before(async () => {
     owner = await registerUser('Planner');
     const created = await call('POST', '/api/lists', {
-      token: owner.token, body: { name: 'Adventure', theme: 'mixed' },
+      token: owner.token, body: { name: 'Adventure', theme: 'mixed', area: 'Kyoto' },
     });
     listId = created.data.id;
     const item = await call('POST', `/api/lists/${listId}/items`, {
@@ -350,6 +352,26 @@ describe('AI assistant routes', () => {
     aiMode = 'ok';
     const r = await call('GET', '/api/ai/status', { token: owner.token });
     assert.deepEqual(r.data, { online: true, model: 'llama3.2', modelReady: true });
+  });
+
+  test('ideas stay in the list\'s area, and a list without one is asked to set it first', async () => {
+    aiMode = 'ok';
+    await call('POST', `/api/lists/${listId}/ai/suggestions`, { token: owner.token, body: { request: 'day trips' } });
+    const prompt = suggestionPrompts.at(-1);
+    assert.match(prompt, /Area: Kyoto/);
+    assert.match(prompt, /Every idea must be in Kyoto or within about an hour/);
+
+    const bare = await call('POST', '/api/lists', { token: owner.token, body: { name: 'No area yet' } });
+    const r = await call('POST', `/api/lists/${bare.data.id}/ai/suggestions`, { token: owner.token, body: {} });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /Set an area for this list first/);
+  });
+
+  test('the area can be set after the list is made', async () => {
+    const bare = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Set later' } });
+    await call('PATCH', `/api/lists/${bare.data.id}`, { token: owner.token, body: { area: '  Lisbon  ' } });
+    const detail = await call('GET', `/api/lists/${bare.data.id}`, { token: owner.token });
+    assert.equal(detail.data.area, 'Lisbon');
   });
 
   test('suggestions are sanitised: blank titles dropped, bad categories replaced', async () => {

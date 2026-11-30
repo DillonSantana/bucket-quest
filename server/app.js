@@ -184,7 +184,7 @@ function createApp({
   // Non-members get 404 (not 403) so list ids cannot be probed.
   function requireMember(userId, listId) {
     const list = get(
-      `SELECT l.id, l.name, l.description, l.theme, l.invite_code AS inviteCode,
+      `SELECT l.id, l.name, l.description, l.theme, l.area, l.invite_code AS inviteCode,
               l.owner_id AS ownerId
        FROM lists l JOIN list_members m ON m.list_id = l.id
        WHERE l.id = ? AND m.user_id = ?`,
@@ -356,7 +356,7 @@ function createApp({
   // ----- lists -----
 
   add('GET', '/api/lists', async ({ user }) => all(
-    `SELECT l.id, l.name, l.description, l.theme, l.archived,
+    `SELECT l.id, l.name, l.description, l.theme, l.archived, l.area,
             l.owner_id = ? AS isOwner,
             (SELECT COUNT(*) FROM list_members m WHERE m.list_id = l.id) AS memberCount,
             (SELECT COUNT(*) FROM items i WHERE i.list_id = l.id) AS itemCount,
@@ -412,10 +412,11 @@ function createApp({
     const name = requireText(body.name, 'List name', 80);
     const description = clean(body.description, 500);
     const theme = THEMES.includes(body.theme) ? body.theme : 'mixed';
+    const area = clean(body.area, 80) || null;
     const id = tx(() => {
       const { lastInsertRowid } = run(
-        'INSERT INTO lists (name, description, theme, invite_code, owner_id) VALUES (?, ?, ?, ?, ?)',
-        name, description, theme, newInviteCode(), user.id,
+        'INSERT INTO lists (name, description, theme, invite_code, owner_id, area) VALUES (?, ?, ?, ?, ?, ?)',
+        name, description, theme, newInviteCode(), user.id, area,
       );
       run('INSERT INTO list_members (list_id, user_id) VALUES (?, ?)', lastInsertRowid, user.id);
       return Number(lastInsertRowid);
@@ -458,6 +459,7 @@ function createApp({
       name: list.name,
       description: list.description,
       theme: list.theme,
+      area: list.area || null,
       archived: Boolean(list.archived),
       inviteCode: list.inviteCode,
       isOwner: list.ownerId === user.id,
@@ -547,6 +549,9 @@ function createApp({
 
   add('POST', '/api/lists/:id/ai/suggestions', async ({ params, body, user }) => {
     const list = requireMember(user.id, params.id);
+    if (!list.area) {
+      throw new HttpError(400, 'Set an area for this list first, like "Lisbon" or "Scottish Highlands", so the ideas stay close together.');
+    }
     const items = all('SELECT title FROM items WHERE list_id = ?', list.id);
     const raw = await ollama.generateJson(ai.suggestionPrompt({
       list, items, request: clean(body.request, 300),
@@ -690,6 +695,9 @@ function createApp({
     const list = requireMember(user.id, params.id);
     if (typeof body.archived === 'boolean') {
       run('UPDATE lists SET archived = ? WHERE id = ?', body.archived ? 1 : 0, list.id);
+    }
+    if (typeof body.area === 'string') {
+      run('UPDATE lists SET area = ? WHERE id = ?', clean(body.area, 80) || null, list.id);
     }
     return { ok: true, archived: Boolean(body.archived) };
   });

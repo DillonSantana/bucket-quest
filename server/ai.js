@@ -8,10 +8,14 @@ function suggestionPrompt({ list, items, request }) {
   return `You are a friendly travel and events planner helping a group of friends build a shared bucket list.
 
 List name: "${list.name}"
+Area: ${list.area}
 Theme: ${list.theme} (travel = trips and destinations, events = concerts, festivals, sports and experiences, mixed = both)
 Description: ${list.description || 'none'}
 Already on the list (do not repeat these): ${existing}
 Group request: ${request || 'none, surprise us'}
+
+Every idea must be in ${list.area} or within about an hour's travel of it. Do not suggest anything in other cities or countries.
+Make each "location" a specific place inside that area.
 
 Suggest 5 specific, realistic ideas. Respond with JSON only, in exactly this shape:
 {"suggestions":[{"title":"short name","location":"city or venue","category":"travel|food|outdoors|culture|event|other","why":"one sentence on why the group would enjoy it"}]}`;
