@@ -968,6 +968,188 @@
 
   // ---------- yearly goal and bottle (right-hand panel) ----------
 
+  // ---------- the jar: balls roll and bump inside the glass, and cannot get out ----------
+
+  const jar = { balls: [], last: 0, started: false };
+  const BALL_R = 13;
+  const GRAVITY = 1500;      // px per second squared
+  const WALL_BOUNCE = 0.3;
+  const BALL_BOUNCE = 0.25;
+  const TOP_RADIUS = 34;     // must match the glass corners in styles.css
+  const BOTTOM_RADIUS = 70;
+
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Push velocity away from a surface. (nx, ny) is the normal pointing into the jar.
+  function bounceOff(b, nx, ny, e) {
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) {
+      b.vx -= (1 + e) * vn * nx;
+      b.vy -= (1 + e) * vn * ny;
+    }
+  }
+
+  // Keep a ball inside the glass: straight walls, a flat base and rounded corners.
+  function keepInside(b, W, H) {
+    const r = BALL_R;
+    const corners = [
+      { cx: TOP_RADIUS, cy: TOP_RADIUS, rad: TOP_RADIUS, on: b.x < TOP_RADIUS && b.y < TOP_RADIUS },
+      { cx: W - TOP_RADIUS, cy: TOP_RADIUS, rad: TOP_RADIUS, on: b.x > W - TOP_RADIUS && b.y < TOP_RADIUS },
+      { cx: BOTTOM_RADIUS, cy: H - BOTTOM_RADIUS, rad: BOTTOM_RADIUS, on: b.x < BOTTOM_RADIUS && b.y > H - BOTTOM_RADIUS },
+      { cx: W - BOTTOM_RADIUS, cy: H - BOTTOM_RADIUS, rad: BOTTOM_RADIUS, on: b.x > W - BOTTOM_RADIUS && b.y > H - BOTTOM_RADIUS },
+    ];
+    for (const c of corners) {
+      if (!c.on) continue;
+      const dx = b.x - c.cx;
+      const dy = b.y - c.cy;
+      const d = Math.hypot(dx, dy) || 1;
+      const limit = c.rad - r;
+      if (d > limit) {
+        const nx = dx / d;
+        const ny = dy / d;
+        b.x = c.cx + nx * limit;
+        b.y = c.cy + ny * limit;
+        bounceOff(b, -nx, -ny, WALL_BOUNCE);
+      }
+    }
+    if (b.x < r) { b.x = r; bounceOff(b, 1, 0, WALL_BOUNCE); }
+    if (b.x > W - r) { b.x = W - r; bounceOff(b, -1, 0, WALL_BOUNCE); }
+    if (b.y < r) { b.y = r; bounceOff(b, 0, 1, WALL_BOUNCE); }
+    if (b.y > H - r) {
+      b.y = H - r;
+      bounceOff(b, 0, -1, WALL_BOUNCE);
+      b.vx *= 0.96; // friction on the base, so balls settle
+    }
+  }
+
+  function jarStep(dt, W, H) {
+    const live = jar.balls.filter((b) => b.el && !b.frozen);
+    for (const b of live) {
+      b.vy += GRAVITY * dt;
+      b.vx *= 0.999;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      keepInside(b, W, H);
+    }
+    // Balls push each other apart and exchange momentum.
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 0; i < live.length; i += 1) {
+        for (let j = i + 1; j < live.length; j += 1) {
+          const a = live[i];
+          const c = live[j];
+          const dx = c.x - a.x;
+          const dy = c.y - a.y;
+          const d = Math.hypot(dx, dy);
+          const min = BALL_R * 2;
+          if (d >= min || d === 0) continue;
+          const nx = dx / d;
+          const ny = dy / d;
+          const overlap = (min - d) / 2;
+          a.x -= nx * overlap; a.y -= ny * overlap;
+          c.x += nx * overlap; c.y += ny * overlap;
+          const rv = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny;
+          if (rv < 0) {
+            const impulse = -(1 + BALL_BOUNCE) * rv / 2;
+            a.vx -= impulse * nx; a.vy -= impulse * ny;
+            c.vx += impulse * nx; c.vy += impulse * ny;
+          }
+        }
+      }
+      for (const b of live) keepInside(b, W, H);
+    }
+  }
+
+  function paintBall(b) {
+    if (!b.el) return;
+    b.el.style.transform = `translate(${(b.x - BALL_R).toFixed(1)}px, ${(b.y - BALL_R).toFixed(1)}px)`;
+  }
+
+  function jarFrame(now) {
+    const dt = Math.min(1 / 30, Math.max(0, (now - jar.last) / 1000 || 0));
+    jar.last = now;
+    const body = jar.body;
+    if (body && body.isConnected && dt > 0) {
+      const W = body.clientWidth;
+      const H = body.clientHeight;
+      if (W && H) {
+        const steps = 3;
+        for (let s = 0; s < steps; s += 1) jarStep(dt / steps, W, H);
+        for (const b of jar.balls) paintBall(b);
+      }
+    }
+    requestAnimationFrame(jarFrame);
+  }
+
+  // Put the balls in the jar. Existing balls keep their place; new ones enter at the neck.
+  function jarMount(body, count, withIncoming) {
+    jar.body = body;
+    const W = body.clientWidth || 156;
+    const H = body.clientHeight || 246;
+    const container = body.querySelector('.balls') || (() => {
+      const el = document.createElement('div');
+      el.className = 'balls';
+      body.appendChild(el);
+      return el;
+    })();
+    container.innerHTML = '';
+
+    jar.balls.length = Math.min(jar.balls.length, count);
+    while (jar.balls.length < count) {
+      const fresh = jar.balls.length === count - 1 && withIncoming;
+      jar.balls.push({
+        x: W / 2 + (Math.random() - 0.5) * 24,
+        y: BALL_R + 6,
+        vx: (Math.random() - 0.5) * 30,
+        vy: 0,
+        frozen: fresh,
+        el: null,
+      });
+    }
+
+    if (reduceMotion()) {
+      // No motion: stack the balls neatly along the base.
+      const perRow = Math.max(1, Math.floor((W - 8) / (BALL_R * 2 + 2)));
+      jar.balls.forEach((b, i) => {
+        const col = i % perRow;
+        const row = Math.floor(i / perRow);
+        b.x = BALL_R + 4 + col * (BALL_R * 2 + 2) + (row % 2 ? 0 : 0);
+        b.y = H - BALL_R - 2 - row * (BALL_R * 2 - 4);
+        b.vx = 0; b.vy = 0;
+      });
+    }
+
+    for (const b of jar.balls) {
+      const el = document.createElement('i');
+      el.className = `ball b${jar.balls.indexOf(b) % 4}${b.frozen ? ' incoming' : ''}`;
+      container.appendChild(el);
+      b.el = el;
+      paintBall(b);
+    }
+
+    if (!jar.started) {
+      jar.started = true;
+      jar.last = performance.now();
+      requestAnimationFrame(jarFrame);
+    }
+  }
+
+  // The new ball has landed: let it drop in, and jostle the others.
+  function jarLand() {
+    const fresh = jar.balls.find((b) => b.frozen);
+    if (fresh) {
+      fresh.frozen = false;
+      if (fresh.el) fresh.el.classList.remove('incoming');
+      fresh.vy = 160;
+    }
+    if (!reduceMotion()) {
+      for (const b of jar.balls) {
+        if (b.frozen) continue;
+        b.vx += (Math.random() - 0.5) * 140;
+        b.vy -= 40 + Math.random() * 60;
+      }
+    }
+  }
+
   // A finished idea's ball leaves its tick, arcs across the screen, and drops into the bottle.
   function flyToBottle(from) {
     const bottle = rail.querySelector('.bottle');
@@ -976,10 +1158,7 @@
     if (!bottle || !body || rail.classList.contains('hidden')) return;
 
     const landed = () => {
-      if (incoming) {
-        incoming.classList.remove('incoming');
-        incoming.classList.add('settle');
-      }
+      jarLand();
       bottle.classList.add('land');
       setTimeout(() => bottle.classList.remove('land'), 650);
     };
@@ -1026,9 +1205,8 @@
   function bottleHtml(done, target, year, incoming = false) {
     const shown = Math.min(done, BALL_LIMIT);
     const extra = done - shown;
-    const balls = Array.from({ length: shown }, (_, i) => (
-      `<i class="ball b${i % 4}${incoming && i === shown - 1 && done <= BALL_LIMIT ? ' incoming' : ''}"></i>`
-    )).join('');
+    // The balls themselves are drawn and moved by the jar simulation (see jarMount).
+    const balls = '';
     const headline = target
       ? `${done} of ${target} ideas done`
       : `Set your ${year} goal`;
@@ -1062,6 +1240,8 @@
     const goal = await api('GET', '/api/me/goal').catch(() => null);
     if (!goal) { rail.classList.add('hidden'); return; }
     rail.innerHTML = bottleHtml(goal.done, goal.target, goal.year, Boolean(state.flyFrom));
+    const showing = Math.min(goal.done, BALL_LIMIT);
+    jarMount(rail.querySelector('.bottle-body'), showing, Boolean(state.flyFrom) && goal.done <= BALL_LIMIT);
     rail.classList.remove('hidden');
   }
 
