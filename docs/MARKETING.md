@@ -48,8 +48,9 @@ Avoid: claims about "saving money" on trips, and any live price or availability 
 ## 6. Pricing message
 
 - **Free:** your own lists, ideas, AI ideas and tips, yearly goal, photo album.
-- **Subscription (collaboration):** inviting friends to shared lists, shared albums, and seeing friends' streaks.
-- **Price:** [Team to set] per month. **[validate]** with student survey: what they already pay for shared tools, and what they would pay per group trip.
+- **Subscription (collaboration):** $7 per month. Inviting friends to shared lists, shared albums, and seeing friends' streaks.
+- **Group pass:** $35 for a trip. Covers up to 10 members for 45 days, or until 3 days after the trip date if that is later.
+- **Validate:** with a student survey, what students already pay for shared tools and whether they would buy the group pass. **[validate]**
 
 The loophole question (one person pays for everyone) is answered in `docs/BUSINESS_RULES.md`.
 

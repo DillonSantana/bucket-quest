@@ -29,7 +29,9 @@ Anyone with an invite can *view* a shared list for free: ideas, votes and commen
 The planner can buy a **group pass** for one list. The pass covers every member of that list for a fixed time, such as one trip, for a single price.
 
 - Price the pass below the sum of individual subscriptions, so it is the cheaper option for a group. **[Team to set the price and the discount]**
-- It ends automatically after the set period, or when the list is archived.
+- It lasts 45 days from purchase, or until 3 days after the list's latest target date if that is later.
+- It covers up to 10 members. A larger group buys a second pass.
+- It ends early if the list is archived.
 - This turns the loophole into a product that students already understand: splitting one bill.
 
 ### Rule C. Each person can still subscribe
@@ -43,6 +45,7 @@ A friend who wants to edit without the group pass pays their own subscription. N
 | Free members can view only | Any write (add idea, vote, comment, edit, invite) requires an active subscription or group pass for that list |
 | Group pass covers a list | A pass is tied to a list, has a start and end date, and lists its members |
 | Pass ends | After the end date, members fall back to view-only |
+| Pass size | A pass covers at most 10 members; the 11th member needs a second pass |
 | Invites | Anyone can be invited; invited people get view-only unless they subscribe |
 | Individual use stays free | Lists with only their owner, and personal features, need no payment |
 
@@ -63,11 +66,12 @@ A friend who wants to edit without the group pass pays their own subscription. N
 |---|---|
 | Subscription: $7 per person per month | Decided |
 | Group pass: $35 | Decided |
-| Group pass: covers 2 weeks | Proposed change: see below, pending team approval |
+| Group pass: lasts 45 days, or until 3 days after the trip's latest target date if that is later | Decided |
+| Group pass: up to 10 members | Decided |
 | View-only guests can see comments | Decided |
 | Student discount | Open |
 
-### Review of the group pass
+### Group pass review (superseded by the decisions above)
 
 The $7 subscription and $35 pass are reasonable. For a group, the pass costs $7 per person for two weeks, which is cheaper than a monthly subscription for each person. The price works, but the duration and group size need two changes:
 
