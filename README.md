@@ -49,6 +49,16 @@ npm run seed:demo
 
 It is safe to run again. It adds three friends, the demo account's lists and some votes and comments. The people it creates can't be signed into.
 
+To start the demo fresh without losing the sample lists and friends, run:
+
+```bash
+npm run reset:demo
+```
+
+It clears the demo account's yearly goal and un-finishes the ideas it completed. Lists, friends, comments and everyone else's activity stay.
+
+For a presentation, press **Guided tour** in the header. It walks through lists, ideas, AI suggestions, travel, events, friends, the yearly goal and the profile, one step at a time. Use Next and Back, or the arrow keys, and press Escape to stop.
+
 ## Test
 
 ```bash

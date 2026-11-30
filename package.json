@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test test/api.test.js",
-    "seed:demo": "node scripts/seed-demo.js"
+    "seed:demo": "node scripts/seed-demo.js",
+    "reset:demo": "node scripts/reset-demo.js"
   },
   "engines": {
     "node": ">=22.13.0"

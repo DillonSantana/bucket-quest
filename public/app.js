@@ -182,6 +182,7 @@
     if (!state.user) { session.innerHTML = ''; return; }
     session.innerHTML = `
       <span class="hello">Hi, ${esc(state.user.displayName)}</span>
+      <button class="btn small on-dark" type="button" data-act="start-tour">Guided tour</button>
       <button class="btn small on-dark" type="button" data-act="toggle-sound" aria-pressed="${window.Sfx && !Sfx.isMuted()}">${window.Sfx && Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button>
       <button class="btn small on-dark" type="button" data-act="sign-out">Sign out</button>`;
   }
@@ -899,6 +900,137 @@
     }));
   }
 
+  // ---------- guided walkthrough (for demos) ----------
+
+  // Each step opens the right section, points at one thing, and says what it is for.
+  const TOUR = [
+    { hash: '#/lists', selector: '.list-card', h1: 'Your lists',
+      title: 'Your lists', text: 'Each trip or event lives in a list. Current lists come first, and past ones sit below.' },
+    { openFirstList: true, selector: '.item-title',
+      title: 'Ideas', text: 'Tick an idea off to finish it. Its ball flies into your bottle on the right.' },
+    { selector: '[data-act="toggle-ai"]',
+      title: 'Get ideas', text: 'Ask the AI assistant for suggestions. It runs on your own computer, so there is no token cost.' },
+    { selector: '.member-row',
+      title: 'Who is in the list', text: 'Each person shows what they have added, voted for and commented on.' },
+    { hash: '#/travel', selector: '#trip-form', h1: 'Travel',
+      title: 'Travel', text: 'Search two cities and some dates. The flights and hotels here are demo data made up by the AI.' },
+    { hash: '#/events', selector: '#event-form', h1: 'Events',
+      title: 'Events', text: 'Add an event you already know about, or ask for event ideas and add them to a list.' },
+    { hash: '#/friends', selector: '.link-row', h1: 'Friends',
+      title: 'Friends', text: 'See your friends and their monthly streaks. You only see the lists you share with them.' },
+    { hash: '#/lists', selector: '#rail', h1: null,
+      title: 'Your yearly goal', text: 'Set a goal for the year. Each idea you finish adds a ball to the bottle.' },
+    { hash: '#/profile', selector: '.panel-head h2', h1: 'Profile',
+      title: 'Your profile', text: 'Your current and past bucket lists, and your account, are on this page.' },
+  ];
+
+  let tourIndex = -1;
+  const tourEl = document.createElement('div');
+  tourEl.id = 'tour';
+  tourEl.className = 'tour hidden';
+  tourEl.innerHTML = `
+    <div class="tour-spot" aria-hidden="true"></div>
+    <section class="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-title" aria-live="polite">
+      <p class="tour-count muted small"></p>
+      <h2 id="tour-title"></h2>
+      <p class="tour-text"></p>
+      <div class="tour-actions">
+        <button type="button" class="btn small ghost" data-tour="skip">Skip tour</button>
+        <span class="tour-spacer"></span>
+        <button type="button" class="btn small" data-tour="back">Back</button>
+        <button type="button" class="btn small primary" data-tour="next">Next</button>
+      </div>
+    </section>`;
+  document.body.appendChild(tourEl);
+  const tourSpot = tourEl.querySelector('.tour-spot');
+  const tourCard = tourEl.querySelector('.tour-card');
+
+  const waitFor = async (test, ms = 5000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const found = test();
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    return null;
+  };
+
+  function placeTour(el) {
+    const r = el.getBoundingClientRect();
+    const pad = 8;
+    tourSpot.style.left = `${Math.max(0, r.left - pad)}px`;
+    tourSpot.style.top = `${Math.max(0, r.top - pad)}px`;
+    tourSpot.style.width = `${r.width + pad * 2}px`;
+    tourSpot.style.height = `${r.height + pad * 2}px`;
+    // Put the card on the side away from the spotlight, so it never covers it.
+    const onRight = r.left + r.width / 2 > innerWidth / 2;
+    tourCard.style.left = onRight ? '24px' : 'auto';
+    tourCard.style.right = onRight ? 'auto' : '24px';
+  }
+
+  async function showTourStep(i) {
+    if (i < 0) return showTourStep(0);
+    if (i >= TOUR.length) return endTour();
+    const step = TOUR[i];
+    tourIndex = i;
+
+    if (step.openFirstList) {
+      if (!location.hash.startsWith('#/lists/')) {
+        const first = document.querySelector('.list-card');
+        if (first) first.click();
+      }
+    } else if (step.hash && location.hash !== step.hash) {
+      location.hash = step.hash;
+    }
+
+    const target = await waitFor(() => {
+      const el = document.querySelector(step.selector);
+      const headingOk = !step.h1 || document.querySelector('#app h1')?.textContent.includes(step.h1);
+      const visible = el && el.getBoundingClientRect().width > 0;
+      return el && headingOk && visible ? el : null;
+    });
+    if (!target) return showTourStep(step.back ? i - 1 : i + 1); // skip what cannot be shown here
+
+    target.scrollIntoView({ block: 'center', behavior: 'auto' });
+    tourEl.classList.remove('hidden');
+    tourEl.querySelector('.tour-count').textContent = `Step ${i + 1} of ${TOUR.length}`;
+    tourEl.querySelector('#tour-title').textContent = step.title;
+    tourEl.querySelector('.tour-text').textContent = step.text;
+    tourEl.querySelector('[data-tour="back"]').disabled = i === 0;
+    tourEl.querySelector('[data-tour="next"]').textContent = i === TOUR.length - 1 ? 'Finish' : 'Next';
+    placeTour(target);
+    tourEl.querySelector('[data-tour="next"]').focus({ preventScroll: true });
+    tourEl.dataset.target = step.selector;
+  }
+
+  function startTour() {
+    tourIndex = 0;
+    showTourStep(0);
+  }
+
+  function endTour() {
+    tourEl.classList.add('hidden');
+    tourIndex = -1;
+  }
+
+  tourEl.addEventListener('click', (e) => {
+    const action = e.target.closest('[data-tour]')?.dataset.tour;
+    if (action === 'next') showTourStep(tourIndex + 1);
+    if (action === 'back') showTourStep(tourIndex - 1);
+    if (action === 'skip') endTour();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (tourIndex < 0) return;
+    if (e.key === 'Escape') endTour();
+    if (e.key === 'ArrowRight') showTourStep(tourIndex + 1);
+    if (e.key === 'ArrowLeft') showTourStep(tourIndex - 1);
+  });
+  window.addEventListener('resize', () => {
+    if (tourIndex < 0) return;
+    const el = document.querySelector(TOUR[tourIndex].selector);
+    if (el) placeTour(el);
+  });
+
   // ---------- router ----------
 
   const SIGNED_OUT_KEY = 'bucketquest.signedOut';
@@ -1582,6 +1714,7 @@
 
   session.addEventListener('click', (e) => {
     if (e.target.closest('[data-act="sign-out"]')) return signOut();
+    if (e.target.closest('[data-act="start-tour"]')) return startTour();
     if (e.target.closest('[data-act="toggle-sound"]')) {
       if (window.Sfx) Sfx.toggle();
       renderSession();

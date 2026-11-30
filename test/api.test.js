@@ -1008,6 +1008,30 @@ describe('yearly goal', () => {
   });
 });
 
+describe('demo reset', () => {
+  test('clears the demo account\'s progress and keeps the lists, friends and other people\'s activity', () => {
+    const { seedDemo, LISTS } = require('../scripts/seed-demo');
+    const { resetDemo } = require('../scripts/reset-demo');
+    const { openDb } = require('../server/db');
+    const db = openDb(':memory:');
+    seedDemo(db);
+    const demoId = db.prepare("SELECT id FROM users WHERE username = 'demo'").get().id;
+    db.prepare('UPDATE users SET yearly_goal = 20 WHERE id = ?').run(demoId);
+    assert.ok(db.prepare('SELECT COUNT(*) AS n FROM items WHERE completed_by = ? AND done = 1').get(demoId).n > 0);
+
+    const result = resetDemo(db);
+    assert.equal(result.found, true);
+    assert.equal(result.goalCleared, true);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM items WHERE completed_by = ? AND done = 1').get(demoId).n, 0);
+    assert.equal(db.prepare('SELECT yearly_goal AS g FROM users WHERE id = ?').get(demoId).g, null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM lists').get().n, LISTS.length, 'lists kept');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM friendships WHERE status = 'accepted'").get().n, 3, 'friends kept');
+    assert.ok(db.prepare("SELECT COUNT(*) AS n FROM items WHERE completed_by IS NOT NULL AND completed_by != ?").get(demoId).n > 0, 'others kept');
+    assert.equal(resetDemo(db).ideasReset, 0, 'running it again is harmless');
+    db.close();
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);
