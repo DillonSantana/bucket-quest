@@ -42,7 +42,17 @@
   ));
 
   let toastTimer;
+  // Sounds for messages: errors buzz, celebrations chime, saves ding, everything else taps.
+  function soundFor(message, isError) {
+    if (isError) return 'boop';
+    if (/created|joined|now friends|accepted/i.test(message)) return 'chime';
+    if (/photo/i.test(message)) return 'shutter';
+    if (/added|event|moved|saved|copied/i.test(message)) return 'ding';
+    return 'tap';
+  }
+
   function toast(message, isError = false) {
+    if (window.Sfx) Sfx.play(soundFor(message, isError));
     const el = document.getElementById('toast');
     el.textContent = message;
     el.className = `toast show${isError ? ' error' : ''}`;
@@ -103,6 +113,7 @@
     if (!box) return;
     box.innerHTML = flightLoader(LOADER_LINES[0], compact);
     if (compact) return;
+    if (window.Sfx) Sfx.play('whoosh');
     let i = 0;
     loaderTimer = setInterval(() => {
       i = (i + 1) % LOADER_LINES.length;
@@ -151,6 +162,7 @@
     if (!state.user) { session.innerHTML = ''; return; }
     session.innerHTML = `
       <span class="hello">Hi, ${esc(state.user.displayName)}</span>
+      <button class="btn small on-dark" type="button" data-act="toggle-sound" aria-pressed="${window.Sfx && !Sfx.isMuted()}">${window.Sfx && Sfx.isMuted() ? 'Sound off' : 'Sound on'}</button>
       <button class="btn small on-dark" type="button" data-act="sign-out">Sign out</button>`;
   }
 
@@ -864,9 +876,11 @@
           document.getElementById('item-form-wrap').classList.toggle('hidden');
           return;
         case 'toggle-done':
+          if (window.Sfx) Sfx.play('tick');
           await api('PATCH', `/api/items/${itemId}`, { done: itemEl.dataset.done !== '1' });
           return route();
         case 'vote':
+          if (window.Sfx) Sfx.play('pop');
           await api('POST', `/api/items/${itemId}/vote`);
           return route();
         case 'toggle-comments':
@@ -966,6 +980,10 @@
           toast('Added to your list');
           return route();
         }
+        case 'toggle-sound':
+          if (window.Sfx) Sfx.toggle();
+          renderSession();
+          return;
         case 'sign-out':
           return signOut();
         case 'accept-friend':
@@ -1108,7 +1126,11 @@
   });
 
   session.addEventListener('click', (e) => {
-    if (e.target.closest('[data-act="sign-out"]')) signOut();
+    if (e.target.closest('[data-act="sign-out"]')) return signOut();
+    if (e.target.closest('[data-act="toggle-sound"]')) {
+      if (window.Sfx) Sfx.toggle();
+      renderSession();
+    }
   });
 
   window.addEventListener('hashchange', route);
