@@ -88,9 +88,11 @@ Use invented airline names (for example "Northwind Air" or "Coastal Jet"), not r
 
 Trip: from ${query.origin} to ${query.destination}, departing ${query.departDate}, ${query.guests} traveller(s).
 Make 4 options with departure times on that date, between 0 and 2 stops, and prices in USD between 120 and 1400.
+For each, give a flight number, the departure and arrival airports (use the main airport for each city, with its
+name and an approximate street address), the flight duration in minutes, the cabin class and the baggage allowance.
 
 Respond with JSON only, in exactly this shape:
-{"flights":[{"airline":"","departs":"${query.departDate}T09:30","stops":0,"price":0}]}`;
+{"flights":[{"airline":"","flightNumber":"","departs":"${query.departDate}T09:30","durationMinutes":150,"stops":0,"price":0,"cabin":"Economy","baggage":"1 carry-on, 1 checked bag","from":{"name":"","address":""},"to":{"name":"","address":""}}]}`;
 }
 
 function demoHotelsPrompt(query) {
@@ -99,9 +101,11 @@ Use invented hotel names, not real chains.
 
 Stay in ${query.destination}, check-in ${query.departDate}, ${nightsBetween(query)} night(s), ${query.guests} guest(s).
 Make 4 hotels with ratings between 3.0 and 5.0 and nightly prices in USD between 60 and 420.
+For each, give a street address, the neighbourhood, the distance from the city centre in km, up to 4 amenities,
+and check-in and check-out times.
 
 Respond with JSON only, in exactly this shape:
-{"hotels":[{"name":"","rating":4.2,"pricePerNight":0}]}`;
+{"hotels":[{"name":"","address":"","neighborhood":"","distanceKm":1.5,"rating":4.2,"pricePerNight":0,"amenities":["Free Wi-Fi"],"checkIn":"15:00","checkOut":"11:00"}]}`;
 }
 
 const money = (v, lo, hi) => {
@@ -109,15 +113,26 @@ const money = (v, lo, hi) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null;
 };
 
+const place = (p, city) => ({
+  name: clean(p?.name, 100) || `${city} Airport`,
+  address: clean(p?.address, 160),
+});
+
 function parseDemoFlights(raw, query) {
   const list = Array.isArray(raw?.flights) ? raw.flights : [];
   return list.slice(0, 6).map((f) => ({
     airline: clean(f?.airline, 60),
+    flightNumber: clean(f?.flightNumber, 12),
     price: money(f?.price, 40, 5000),
     currency: 'USD',
     stops: Math.min(3, Math.max(0, Math.round(Number(f?.stops)) || 0)),
     departs: clean(f?.departs, 30) || `${query.departDate}T09:00`,
+    durationMinutes: Math.min(1440, Math.max(30, Math.round(Number(f?.durationMinutes)) || 150)),
+    cabin: clean(f?.cabin, 30) || 'Economy',
+    baggage: clean(f?.baggage, 80) || '1 carry-on, 1 checked bag',
     route: `${query.origin} → ${query.destination}`,
+    from: place(f?.from, query.origin),
+    to: place(f?.to, query.destination),
   })).filter((f) => f.airline && f.price !== null)
     .sort((a, b) => a.price - b.price);
 }
@@ -130,11 +145,17 @@ function parseDemoHotels(raw, query) {
     const rating = Math.round(Math.min(5, Math.max(1, Number(h?.rating) || 4)) * 10) / 10;
     return {
       name: clean(h?.name, 80),
+      address: clean(h?.address, 160),
+      neighborhood: clean(h?.neighborhood, 80),
+      distanceKm: Math.round(Math.min(50, Math.max(0, Number(h?.distanceKm) || 0)) * 10) / 10,
       pricePerNight: perNight,
       totalPrice: perNight === null ? null : perNight * nights,
       currency: 'USD',
       nights,
       rating,
+      amenities: Array.isArray(h?.amenities) ? h.amenities.map((a) => clean(a, 40)).filter(Boolean).slice(0, 4) : [],
+      checkIn: clean(h?.checkIn, 8) || '15:00',
+      checkOut: clean(h?.checkOut, 8) || '11:00',
     };
   }).filter((h) => h.name && h.pricePerNight !== null)
     .sort((a, b) => a.totalPrice - b.totalPrice);

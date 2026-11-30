@@ -522,6 +522,13 @@
         .format(Number(amount))
   );
 
+  const fmtDuration = (minutes) => {
+    const m = Number(minutes);
+    if (!Number.isFinite(m) || m <= 0) return 'Duration not given';
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  };
+  const fmtWhen = (iso) => (iso ? String(iso).replace('T', ' at ') : 'Time not given');
+
   function sourceBadges(sources) {
     return sources.map((s) => {
       if (s.status === 'error') return `<span class="src error">${esc(s.provider)} unavailable</span>`;
@@ -552,20 +559,31 @@
       : '');
     const flights = r.flights.length
       ? r.flights.map((f, i) => `
-          <div class="result-row">
-            <div><b>${esc(f.airline)}</b>
-              <div class="sub">${esc(f.route)} · ${f.stops ? `${f.stops} stop${f.stops > 1 ? 's' : ''}` : 'Nonstop'}${f.departs ? ` · ${esc(String(f.departs).replace('T', ' '))}` : ''}</div>
+          <div class="result-row flight-row">
+            <div class="flight-main">
+              <div class="flight-head"><b>${esc(f.airline)}</b>${f.flightNumber ? `<span class="code">${esc(f.flightNumber)}</span>` : ''}<span class="sub">${esc(f.cabin || 'Economy')}</span></div>
+              <div class="sub">${esc(fmtWhen(f.departs))} · ${esc(fmtDuration(f.durationMinutes))} · ${f.stops ? `${f.stops} stop${f.stops > 1 ? 's' : ''}` : 'Nonstop'}</div>
+              ${f.from ? `<div class="place"><span class="place-tag">From</span><span><b>${esc(f.from.name)}</b>${f.from.address ? `<span class="sub"> · ${esc(f.from.address)}</span>` : ''}</span></div>` : ''}
+              ${f.to ? `<div class="place"><span class="place-tag">To</span><span><b>${esc(f.to.name)}</b>${f.to.address ? `<span class="sub"> · ${esc(f.to.address)}</span>` : ''}</span></div>` : ''}
+              ${f.baggage ? `<div class="sub small">Baggage: ${esc(f.baggage)}</div>` : ''}
             </div>
             <div class="row-actions"><span class="price">${esc(money(f.price, f.currency))}</span>${addBtn('flight', i)}</div>
           </div>`).join('')
       : '<div class="result-row sub">No flights came back for these dates.</div>';
     const hotels = r.hotels.length
       ? r.hotels.map((h, i) => `
-          <div class="result-row">
-            <div><b>${esc(h.name)}</b>
-              <div class="sub">${h.rating ? `★ ${esc(h.rating)} · ` : ''}${h.nights ? `${h.nights} night${h.nights > 1 ? 's' : ''}` : 'Stay'}</div>
+          <div class="result-row hotel-row">
+            <div class="flight-main">
+              <div class="flight-head"><b>${esc(h.name)}</b>${h.rating ? `<span class="code">★ ${esc(h.rating)}</span>` : ''}</div>
+              ${h.address ? `<div class="sub">${esc(h.address)}${h.neighborhood ? ` · ${esc(h.neighborhood)}` : ''}${h.distanceKm !== undefined ? ` · ${esc(h.distanceKm)} km from centre` : ''}</div>` : ''}
+              <div class="sub small">${h.checkIn ? `Check-in ${esc(h.checkIn)}` : ''}${h.checkOut ? ` · Check-out ${esc(h.checkOut)}` : ''}${h.nights ? ` · ${h.nights} night${h.nights > 1 ? 's' : ''}` : ''}</div>
+              ${h.amenities && h.amenities.length ? `<div class="amenities">${h.amenities.map((a) => `<span>${esc(a)}</span>`).join('')}</div>` : ''}
             </div>
-            <div class="row-actions"><span class="price">${esc(money(h.totalPrice ?? h.pricePerNight, h.currency))}</span>${addBtn('hotel', i)}</div>
+            <div class="row-actions price-stack">
+              <span class="price">${esc(money(h.pricePerNight, h.currency))}<span class="per"> / night</span></span>
+              <span class="sub small">${esc(money(h.totalPrice, h.currency))} total</span>
+              ${addBtn('hotel', i)}
+            </div>
           </div>`).join('')
       : '<div class="result-row sub">No hotels came back for this city.</div>';
     const analysis = r.aiError
@@ -903,8 +921,10 @@
           const q = state.trip.query;
           const isFlight = btn.dataset.kind === 'flight';
           const note = isFlight
-            ? `${money(r.price, r.currency)}${r.stops ? `, ${r.stops} stop${r.stops > 1 ? 's' : ''}` : ', nonstop'}`
-            : `${money(r.totalPrice ?? r.pricePerNight, r.currency)} total`;
+            ? [money(r.price, r.currency), fmtDuration(r.durationMinutes), r.stops ? `${r.stops} stop(s)` : 'nonstop',
+               r.from ? `from ${r.from.name}` : '', r.to ? `to ${r.to.name}` : ''].filter(Boolean).join(' · ')
+            : [`${money(r.pricePerNight, r.currency)} / night`, `${money(r.totalPrice, r.currency)} total`,
+               r.address ? r.address : ''].filter(Boolean).join(' · ');
           await api('POST', `/api/lists/${listId}/items`, {
             title: isFlight ? `${r.airline} flight, ${r.route}` : r.name,
             location: q.destination,

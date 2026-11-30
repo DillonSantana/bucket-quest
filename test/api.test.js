@@ -19,14 +19,14 @@ const fakeOllama = {
     if (aiMode === 'offline') throw new LlmUnavailable('The AI assistant is offline.');
     if (prompt.includes('FAKE flight options')) {
       return { flights: [
-        { airline: 'Demo Air Test', departs: '2027-05-01T08:00', stops: 0, price: 333 },
+        { airline: 'Demo Air Test', flightNumber: 'DA123', departs: '2027-05-01T08:00', durationMinutes: 210, stops: 0, price: 333, cabin: 'Economy', baggage: '1 carry-on', from: { name: 'Kennedy Demo Airport', address: '1 Airport Way, New York' }, to: { name: 'Lisbon Demo Airport', address: 'Av. Demo 1, Lisbon' } },
         { airline: 'Cheap Hop', departs: '2027-05-01T14:00', stops: 1, price: 199 },
         { airline: '', departs: '2027-05-01T14:00', stops: 0, price: 500 },
       ] };
     }
     if (prompt.includes('FAKE hotels')) {
       return { hotels: [
-        { name: 'Harbour Demo Hotel', rating: 4.4, pricePerNight: 150 },
+        { name: 'Harbour Demo Hotel', rating: 4.4, pricePerNight: 150, address: '5 Quay Road, Lisbon', neighborhood: 'Waterfront', distanceKm: 1.2, amenities: ['Free Wi-Fi', 'Breakfast'], checkIn: '14:00', checkOut: '12:00' },
         { name: 'Old Town Demo Inn', rating: 3.9, pricePerNight: 95 },
       ] };
     }
@@ -696,6 +696,15 @@ describe('demo travel data from Ollama', () => {
       assert.equal(r.flights[0].mode, 'sample');
       assert.equal(r.hotels[0].name, 'Old Town Demo Inn');
       assert.equal(r.hotels[0].totalPrice, 95 * 4, 'total is nightly price times nights');
+      const demoFlight = r.flights.find((f) => f.airline === 'Demo Air Test');
+      assert.equal(demoFlight.flightNumber, 'DA123');
+      assert.equal(demoFlight.from.name, 'Kennedy Demo Airport');
+      assert.equal(demoFlight.to.address, 'Av. Demo 1, Lisbon');
+      assert.equal(demoFlight.durationMinutes, 210);
+      const demoHotel = r.hotels.find((h) => h.name === 'Harbour Demo Hotel');
+      assert.equal(demoHotel.address, '5 Quay Road, Lisbon');
+      assert.deepEqual(demoHotel.amenities, ['Free Wi-Fi', 'Breakfast']);
+      assert.equal(demoHotel.pricePerNight, 150);
     } finally {
       await new Promise((resolve) => demoApp.server.close(resolve));
       demoApp.db.close();

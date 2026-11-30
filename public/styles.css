@@ -543,3 +543,16 @@ textarea { min-height: 80px; resize: vertical; }
   .flight-loader.compact .plane-wrap { left: 42%; }
   .loader-line .dots::after { content: "…"; }
 }
+
+/* Travel details: flights and hotels */
+.flight-row, .hotel-row { align-items: flex-start; }
+.flight-main { min-width: 0; display: grid; gap: 4px; }
+.flight-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; padding: 1px 7px; border-radius: 6px; background: var(--fog); border: 1px solid var(--line); }
+.place { display: flex; gap: 8px; align-items: baseline; font-size: 0.92rem; }
+.place-tag { flex: none; font-size: 0.72rem; font-weight: 700; color: var(--route-deep); background: var(--route-tint); border-radius: 4px; padding: 1px 6px; }
+.amenities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.amenities span { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); }
+.price-stack { flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.per { font-weight: 400; font-size: 0.82rem; color: var(--muted); }
+.row-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }

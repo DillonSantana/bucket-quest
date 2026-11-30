@@ -31,6 +31,12 @@ function createMockProvider() {
           stops: Math.floor(seeded(seed, `s${i}`) * 2),
           departs: `${query.departDate}T${String(6 + i * 3).padStart(2, '0')}:15`,
           route: `${query.origin} → ${query.destination}`,
+          flightNumber: `${airline.slice(0, 2).toUpperCase()}${100 + Math.floor(seeded(seed, `n${i}`) * 800)}`,
+          durationMinutes: 150 + Math.floor(seeded(seed, `d${i}`) * 500),
+          cabin: 'Economy',
+          baggage: '1 carry-on, 1 checked bag',
+          from: { name: `${query.origin} International Airport`, address: `Demo Airport Road, ${query.origin}` },
+          to: { name: `${query.destination} International Airport`, address: `Demo Airport Road, ${query.destination}` },
         })).sort((a, b) => a.price - b.price);
       }
       const nights = query.returnDate
@@ -43,7 +49,16 @@ function createMockProvider() {
         currency: 'USD',
         nights,
         rating: Math.round((3.5 + seeded(seed, `r${i}`) * 1.5) * 10) / 10,
-      })).map((h) => ({ ...h, totalPrice: h.pricePerNight * h.nights }))
+      })).map((h, i) => ({
+        ...h,
+        totalPrice: h.pricePerNight * h.nights,
+        address: `${10 + i * 7} Demo Street, ${query.destination}`,
+        neighborhood: ['City centre', 'Old town', 'Waterfront', 'Business district'][i],
+        distanceKm: Math.round((0.4 + i * 0.9) * 10) / 10,
+        amenities: ['Free Wi-Fi', 'Breakfast', 'Air conditioning', 'Gym'].slice(0, 2 + (i % 3)),
+        checkIn: '15:00',
+        checkOut: '11:00',
+      }))
         .sort((a, b) => a.totalPrice - b.totalPrice);
     },
   };
