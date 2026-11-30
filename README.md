@@ -57,7 +57,6 @@ npm run reset:demo
 
 It clears the demo account's yearly goal and un-finishes the ideas it completed. Lists, friends, comments and everyone else's activity stay.
 
-For a presentation, press **Guided tour** in the header. It walks through lists, ideas, AI suggestions, travel, events, friends, the yearly goal and the profile, one step at a time. Use Next and Back, or the arrow keys, and press Escape to stop.
 
 ## Test
 
