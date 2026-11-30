@@ -710,16 +710,52 @@
         <div id="event-ideas">${ideas}</div>` : '<p class="muted">Create a list to get ideas.</p>')}`;
   }
 
+  // ---------- friends ----------
+
+  async function renderFriends() {
+    const social = await api('GET', '/api/friends').catch(() => ({ friends: [], incoming: [], outgoing: [] }));
+    const personLink = (p) => `<a class="ios-row link-row" href="#/people/${p.id}"><span>${esc(p.displayName)}</span><span class="muted">@${esc(p.username)} ›</span></a>`;
+    const hasRequests = social.incoming.length || social.outgoing.length;
+    app.innerHTML = `
+      ${pageHead('Friends', 'See who is in your groups, and what they have planned.')}
+
+      ${panel('Add a friend', 'Send a request by username. They need to accept it before you can share lists.', `
+        <form id="add-friend-form" class="row">
+          <div class="grow">
+            <label>Friend's username
+              <input name="username" required maxlength="30" placeholder="For example, jordan_lee">
+            </label>
+          </div>
+          <button class="btn primary" type="submit">Send request</button>
+        </form>`)}
+
+      ${hasRequests ? panel('Requests', '', `
+        <div class="ios-group">
+          ${social.incoming.map((p) => `<div class="ios-row"><span><b>${esc(p.displayName)}</b> wants to connect</span><button class="btn small primary" type="button" data-act="accept-friend" data-id="${p.id}">Accept</button></div>`).join('')}
+          ${social.outgoing.map((p) => `<div class="ios-row"><span>${esc(p.displayName)}</span><span class="muted">Request sent</span></div>`).join('')}
+        </div>`) : ''}
+
+      ${panel(`Friends (${social.friends.length})`, 'Open a friend to see the lists you share.', `
+        <div class="ios-group">
+          ${social.friends.length
+            ? social.friends.map(personLink).join('')
+            : '<div class="ios-row"><span class="muted">No friends yet. Send a request by username.</span></div>'}
+        </div>`)}`;
+  }
+
+  // ---------- profile ----------
+
   async function renderProfile() {
-    const [providers, ai, social] = await Promise.all([
+    const [providers, ai, me] = await Promise.all([
       api('GET', '/api/travel/providers').catch(() => []),
       api('GET', '/api/ai/status').catch(() => ({ online: false })),
-      api('GET', '/api/friends').catch(() => ({ friends: [], incoming: [], outgoing: [] })),
+      api('GET', `/api/users/${state.user.id}`).catch(() => ({ current: [], past: [] })),
     ]);
-    const personLink = (p) => `<a class="ios-row link-row" href="#/people/${p.id}"><span>${esc(p.displayName)}</span><span class="muted">@${esc(p.username)} ›</span></a>`;
+    const listRow = (l) => `<a class="ios-row link-row" href="#/lists/${l.id}"><span>${esc(l.name)}</span><span class="chip">${esc(THEME_LABELS[l.theme] || 'Mixed')}</span></a>`;
+    const listGroup = (rows, empty) => `<div class="ios-group">${rows.length ? rows.map(listRow).join('') : `<div class="ios-row"><span class="muted">${empty}</span></div>`}</div>`;
     const aiText = !ai.online ? 'Offline' : ai.modelReady ? `Ready · ${ai.model}` : `Model "${ai.model}" not installed`;
     app.innerHTML = `
-      ${pageHead('Profile', 'Your account, friends and settings.')}
+      ${pageHead('Profile', 'Your account, your bucket lists and settings.')}
 
       ${panel('Account', '', `
         <div class="ios-group">
@@ -727,18 +763,9 @@
           <div class="ios-row"><span>Username</span><span class="muted">@${esc(state.user.username)}</span></div>
         </div>`)}
 
-      ${panel('Friends', 'Friends can see the lists you share with them.', `
-        <div class="ios-group">
-          <form id="add-friend-form" class="ios-row form-row">
-            <input name="username" required maxlength="30" placeholder="Friend's username" aria-label="Friend's username">
-            <button class="btn small" type="submit">Send request</button>
-          </form>
-          ${social.incoming.map((p) => `<div class="ios-row"><span>${esc(p.displayName)} wants to connect</span><button class="btn small primary" type="button" data-act="accept-friend" data-id="${p.id}">Accept</button></div>`).join('')}
-          ${social.outgoing.map((p) => `<div class="ios-row"><span>${esc(p.displayName)}</span><span class="muted">Request sent</span></div>`).join('')}
-          ${social.friends.length
-            ? social.friends.map(personLink).join('')
-            : '<div class="ios-row"><span class="muted">No friends yet. Send a request by username.</span></div>'}
-        </div>`)}
+      ${panel(`Current bucket lists (${me.current.length})`, 'Lists you are still planning.', listGroup(me.current, 'No current lists. Start one from Lists.'))}
+
+      ${panel(`Past bucket lists (${me.past.length})`, 'Archived trips and events.', listGroup(me.past, 'No past lists yet. Mark a list as past to keep it here.'))}
 
       ${panel('AI assistant', 'Runs on your own machine, so there is no token cost.', `
         <div class="ios-group"><div class="ios-row"><span>Ollama</span><span class="muted">${esc(aiText)}</span></div></div>`)}
@@ -762,7 +789,7 @@
       ? rows.map((l) => `<a class="ios-row link-row" href="#/lists/${l.id}"><span>${esc(l.name)}</span><span class="chip">${esc(THEME_LABELS[l.theme] || 'Mixed')}</span></a>`).join('')
       : '<div class="ios-row"><span class="muted">None shared with you yet</span></div>';
     app.innerHTML = `
-      <a href="#/profile" class="back">← Profile</a>
+      <a href="#/friends" class="back">← Friends</a>
       ${pageHead(p.displayName, `@${p.username}`)}
       ${p.isFriend
         ? `${panel('Current bucket lists', '', `<div class="ios-group">${lists_(p.current)}</div>`)}
@@ -823,8 +850,10 @@
     const detail = hash.match(/^\/lists\/(\d+)$/);
     const person = hash.match(/^\/people\/(\d+)$/);
     const tab = (hash.startsWith('/travel') || hash.startsWith('/trips')) ? 'travel'
+      : hash.startsWith('/friends') ? 'friends'
       : hash.startsWith('/events') ? 'events'
-      : (hash.startsWith('/profile') || person) ? 'profile' : 'lists';
+      : person ? 'friends'
+      : hash.startsWith('/profile') ? 'profile' : 'lists';
     setActiveTab(tab);
     if (person) {
       try { return await renderPerson(Number(person[1])); } catch (err) {
@@ -841,6 +870,7 @@
       }
       if (tab === 'travel') return await renderTravel();
       if (tab === 'events') return await renderEvents();
+      if (tab === 'friends') return await renderFriends();
       if (tab === 'profile') return await renderProfile();
       return await renderLists();
     } catch (err) {
