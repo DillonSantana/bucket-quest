@@ -20,7 +20,7 @@
     'list-ai': 'Stuck? Tap Get ideas for suggestions that fit this group.',
     'travel-add': 'Pick a list above, then tap Add to list on any flight or hotel.',
     'events-start': 'Add an event you already know about, or ask for ideas and add the ones you like.',
-    'trips-codes': 'Use airport codes, like JFK for New York or LIS for Lisbon. Results are sample data until a flight provider is connected.',
+    'trips-codes': 'Type where you are leaving from and where you are going. Flights and hotels here are made-up demo data.',
     'profile-friends': 'Friends see the lists you share with them. Add someone by username.',
   };
 
@@ -697,7 +697,7 @@
   function sourceBadges(sources) {
     return sources.map((s) => {
       if (s.status === 'error') return `<span class="src error">${esc(s.provider)} unavailable</span>`;
-      const label = s.mode === 'sample' ? 'Sample data' : 'Live';
+      const label = s.mode === 'sample' ? 'Demo data' : 'Live';
       return `<span class="src ${s.mode === 'sample' ? 'sample' : 'live'}">${esc(label)} · ${esc(s.kind)}${s.cached ? ' · cached' : ''}</span>`;
     }).join('');
   }
@@ -759,14 +759,14 @@
     app.innerHTML = `
       ${pageHead('Travel', 'Compare flights and stays, then add the ones you like to a list.')}
       ${escort(state.trip ? 'travel-add' : 'trips-codes')}
-      ${panel('Search a trip', 'Dates and codes are all you need.', `
+      ${panel('Search a trip', 'Pick two cities and some dates.', `
         <form id="trip-form">
           <div class="form-grid">
-            <label>From (airport code)
-              <input name="origin" required maxlength="3" placeholder="JFK" value="${esc(form.origin || '')}" class="upper">
+            <label>Leaving from
+              <input name="origin" required maxlength="60" placeholder="For example, New York" value="${esc(form.origin || '')}" autocomplete="off">
             </label>
-            <label>To (airport or city code)
-              <input name="destination" required maxlength="3" placeholder="LIS" value="${esc(form.destination || '')}" class="upper">
+            <label>Going to
+              <input name="destination" required maxlength="60" placeholder="For example, Lisbon" value="${esc(form.destination || '')}" autocomplete="off">
             </label>
             <label>Depart
               <input name="departDate" type="date" required value="${esc(form.departDate || '')}">
@@ -874,7 +874,7 @@
       ${panel('Travel data', '', `
         <div class="ios-group">
           ${providers.length
-            ? providers.map((p) => `<div class="ios-row"><span>${esc(p.name)}</span><span class="muted">${p.mode === 'sample' ? 'Sample data' : 'Live'} · ${esc(p.kinds.join(', '))}</span></div>`).join('')
+            ? providers.map((p) => `<div class="ios-row"><span>${esc(p.name)}</span><span class="muted">${p.mode === 'sample' ? 'Demo data' : 'Live'} · ${esc(p.kinds.join(', '))}</span></div>`).join('')
             : '<div class="ios-row"><span class="muted">No providers connected</span></div>'}
         </div>`)}
 
@@ -1103,7 +1103,7 @@
             location: q.destination,
             category: 'travel',
             targetDate: q.departDate,
-            notes: `${note}${r.mode === 'sample' ? ' (sample price)' : ''}`,
+            notes: `${note}${r.mode === 'sample' ? ' (demo price)' : ''}`,
           });
           state.pickedListId = listId;
           toast('Added to your list');

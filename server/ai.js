@@ -78,6 +78,69 @@ function parseResearch(raw) {
   return { summary: clean(raw?.summary, 500), highlights };
 }
 
+const nightsBetween = (query) => (query.returnDate
+  ? Math.max(1, Math.round((Date.parse(query.returnDate) - Date.parse(query.departDate)) / 864e5))
+  : 2);
+
+function demoFlightsPrompt(query) {
+  return `You are inventing FAKE flight options for a demo of a travel app. Nothing here is real.
+Use invented airline names (for example "Northwind Air" or "Coastal Jet"), not real brands.
+
+Trip: from ${query.origin} to ${query.destination}, departing ${query.departDate}, ${query.guests} traveller(s).
+Make 4 options with departure times on that date, between 0 and 2 stops, and prices in USD between 120 and 1400.
+
+Respond with JSON only, in exactly this shape:
+{"flights":[{"airline":"","departs":"${query.departDate}T09:30","stops":0,"price":0}]}`;
+}
+
+function demoHotelsPrompt(query) {
+  return `You are inventing FAKE hotels for a demo of a travel app. Nothing here is real.
+Use invented hotel names, not real chains.
+
+Stay in ${query.destination}, check-in ${query.departDate}, ${nightsBetween(query)} night(s), ${query.guests} guest(s).
+Make 4 hotels with ratings between 3.0 and 5.0 and nightly prices in USD between 60 and 420.
+
+Respond with JSON only, in exactly this shape:
+{"hotels":[{"name":"","rating":4.2,"pricePerNight":0}]}`;
+}
+
+const money = (v, lo, hi) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null;
+};
+
+function parseDemoFlights(raw, query) {
+  const list = Array.isArray(raw?.flights) ? raw.flights : [];
+  return list.slice(0, 6).map((f) => ({
+    airline: clean(f?.airline, 60),
+    price: money(f?.price, 40, 5000),
+    currency: 'USD',
+    stops: Math.min(3, Math.max(0, Math.round(Number(f?.stops)) || 0)),
+    departs: clean(f?.departs, 30) || `${query.departDate}T09:00`,
+    route: `${query.origin} → ${query.destination}`,
+  })).filter((f) => f.airline && f.price !== null)
+    .sort((a, b) => a.price - b.price);
+}
+
+function parseDemoHotels(raw, query) {
+  const nights = nightsBetween(query);
+  const list = Array.isArray(raw?.hotels) ? raw.hotels : [];
+  return list.slice(0, 6).map((h) => {
+    const perNight = money(h?.pricePerNight, 30, 2000);
+    const rating = Math.round(Math.min(5, Math.max(1, Number(h?.rating) || 4)) * 10) / 10;
+    return {
+      name: clean(h?.name, 80),
+      pricePerNight: perNight,
+      totalPrice: perNight === null ? null : perNight * nights,
+      currency: 'USD',
+      nights,
+      rating,
+    };
+  }).filter((h) => h.name && h.pricePerNight !== null)
+    .sort((a, b) => a.totalPrice - b.totalPrice);
+}
+
 module.exports = {
   suggestionPrompt, tipsPrompt, parseSuggestions, parseTips, researchPrompt, parseResearch,
+  demoFlightsPrompt, demoHotelsPrompt, parseDemoFlights, parseDemoHotels,
 };

@@ -17,6 +17,19 @@ const fakeOllama = {
   },
   async generateJson(prompt) {
     if (aiMode === 'offline') throw new LlmUnavailable('The AI assistant is offline.');
+    if (prompt.includes('FAKE flight options')) {
+      return { flights: [
+        { airline: 'Demo Air Test', departs: '2027-05-01T08:00', stops: 0, price: 333 },
+        { airline: 'Cheap Hop', departs: '2027-05-01T14:00', stops: 1, price: 199 },
+        { airline: '', departs: '2027-05-01T14:00', stops: 0, price: 500 },
+      ] };
+    }
+    if (prompt.includes('FAKE hotels')) {
+      return { hotels: [
+        { name: 'Harbour Demo Hotel', rating: 4.4, pricePerNight: 150 },
+        { name: 'Old Town Demo Inn', rating: 3.9, pricePerNight: 95 },
+      ] };
+    }
     if (prompt.includes('"highlights"')) {
       researchPrompts.push(prompt);
       return { summary: 'Sample flights are cheapest; the harbour hotel is the best value.', highlights: ['Fly early', 'Book the harbour hotel', 'x'.repeat(300)] };
@@ -40,6 +53,7 @@ const fakeOllama = {
 };
 
 const { createMockProvider } = require('../server/travel/mock');
+const { createDemoProvider } = require('../server/travel/demo');
 const { server, db } = createApp({
   dbPath: ':memory:',
   ollama: fakeOllama,
@@ -441,11 +455,13 @@ describe('trip research', () => {
   before(async () => { user = await registerUser('Scout'); });
 
   const trip = {
-    origin: 'jfk', destination: 'LIS', departDate: '2027-05-01', returnDate: '2027-05-05', guests: 2,
+    origin: 'New York', destination: 'Lisbon', departDate: '2027-05-01', returnDate: '2027-05-05', guests: 2,
   };
 
   test('validates airport codes, dates and guests', async () => {
-    let r = await call('POST', '/api/research', { token: user.token, body: { ...trip, origin: 'NEWYORK' } });
+    let r = await call('POST', '/api/research', { token: user.token, body: { ...trip, origin: 'N' } });
+    assert.equal(r.status, 400);
+    r = await call('POST', '/api/research', { token: user.token, body: { ...trip, destination: '' } });
     assert.equal(r.status, 400);
     r = await call('POST', '/api/research', { token: user.token, body: { ...trip, departDate: '' } });
     assert.equal(r.status, 400);
@@ -456,7 +472,7 @@ describe('trip research', () => {
   test('returns flights, hotels, per-source status and an AI summary', async () => {
     const r = await call('POST', '/api/research', { token: user.token, body: trip });
     assert.equal(r.status, 200);
-    assert.equal(r.data.query.origin, 'JFK');
+    assert.equal(r.data.query.origin, 'New York');
     assert.ok(r.data.flights.length > 0);
     assert.ok(r.data.hotels.length > 0);
     assert.equal(r.data.flights[0].mode, 'sample');
@@ -650,6 +666,53 @@ describe('free member limit (membership is the paid lever)', () => {
       await new Promise((resolve) => small.server.close(resolve));
       small.db.close();
     }
+  });
+});
+
+describe('demo travel data from Ollama', () => {
+  let user;
+  before(async () => { user = await registerUser('Demo'); });
+
+  test('flights and hotels come from the model, sorted by price and sanitised', async () => {
+    const { createApp: makeApp } = require('../server/app');
+    const demoApp = makeApp({
+      dbPath: ':memory:',
+      ollama: fakeOllama,
+      providers: [createDemoProvider({ ollama: fakeOllama })],
+    });
+    await new Promise((resolve) => demoApp.server.listen(0, '127.0.0.1', resolve));
+    try {
+      const b = `http://127.0.0.1:${demoApp.server.address().port}`;
+      const reg = await (await fetch(`${b}/api/auth/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'demo_gen_user', password: 'correct horse' }),
+      })).json();
+      const r = await (await fetch(`${b}/api/research`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reg.token}` },
+        body: JSON.stringify({ origin: 'New York', destination: 'Lisbon', departDate: '2027-05-01', returnDate: '2027-05-05', guests: 2 }),
+      })).json();
+      assert.deepEqual(r.flights.map((f) => f.airline), ['Cheap Hop', 'Demo Air Test']);
+      assert.equal(r.flights[0].mode, 'sample');
+      assert.equal(r.hotels[0].name, 'Old Town Demo Inn');
+      assert.equal(r.hotels[0].totalPrice, 95 * 4, 'total is nightly price times nights');
+    } finally {
+      await new Promise((resolve) => demoApp.server.close(resolve));
+      demoApp.db.close();
+    }
+  });
+
+  test('falls back to built-in demo data when Ollama is offline', async () => {
+    aiMode = 'offline';
+    const offline = createDemoProvider({
+      ollama: { generateJson: async () => { throw new LlmUnavailable('offline'); } },
+    });
+    const flights = await offline.search('flights', {
+      origin: 'Paris', destination: 'Rome', departDate: '2027-06-01', returnDate: null, guests: 1,
+    });
+    assert.ok(flights.length > 0);
+    assert.equal(flights[0].route, 'Paris → Rome');
+    aiMode = 'ok';
   });
 });
 

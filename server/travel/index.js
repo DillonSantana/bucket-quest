@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { createMockProvider } = require('./mock');
+const { createDemoProvider } = require('./demo');
 const { createAmadeusProvider } = require('./amadeus');
 
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000; // cache live results for 6 hours
@@ -74,7 +74,7 @@ function createTravelService({ db, providers, ttlMs = DEFAULT_TTL_MS }) {
  *   AMADEUS_CLIENT_ID / AMADEUS_CLIENT_SECRET / AMADEUS_ENV (test|production)
  * The sample provider is always available so the app and AI pipeline work without keys.
  */
-function providersFromEnv(env = process.env, { fetchImpl } = {}) {
+function providersFromEnv(env = process.env, { fetchImpl, ollama } = {}) {
   const providers = [];
   if (env.AMADEUS_CLIENT_ID && env.AMADEUS_CLIENT_SECRET) {
     providers.push(createAmadeusProvider({
@@ -84,7 +84,7 @@ function providersFromEnv(env = process.env, { fetchImpl } = {}) {
       fetchImpl,
     }));
   }
-  if (env.TRAVEL_SAMPLE_DATA !== '0') providers.push(createMockProvider());
+  if (env.TRAVEL_SAMPLE_DATA !== '0') providers.push(createDemoProvider({ ollama }));
   return providers;
 }
 

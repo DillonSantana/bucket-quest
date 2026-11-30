@@ -120,7 +120,7 @@ function createApp({
     ? fs.mkdtempSync(path.join(os.tmpdir(), 'bucketquest-photos-'))
     : path.join(path.dirname(dbPath), 'uploads'));
   fs.mkdirSync(photosDir, { recursive: true });
-  const travel = createTravelService({ db, providers: providers || providersFromEnv() });
+  const travel = createTravelService({ db, providers: providers || providersFromEnv(undefined, { ollama }) });
   const all = (sql, ...params) => db.prepare(sql).all(...params);
   const get = (sql, ...params) => db.prepare(sql).get(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);

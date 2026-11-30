@@ -32,10 +32,10 @@ const categoryOf = (value) => (CATEGORIES.includes(value) ? value : 'other');
 
 /** Validates a flight and hotel search. Codes are 3-letter IATA airport or city codes. */
 function parseTripQuery(body) {
-  const origin = clean(body.origin, 20).toUpperCase();
-  const destination = clean(body.destination, 20).toUpperCase();
-  if (!/^[A-Z]{3}$/.test(origin) || !/^[A-Z]{3}$/.test(destination)) {
-    throw new HttpError(400, 'Use 3-letter airport or city codes, for example JFK or TYO');
+  const origin = clean(body.origin, 60);
+  const destination = clean(body.destination, 60);
+  if (origin.length < 2 || destination.length < 2) {
+    throw new HttpError(400, 'Enter a city for both where you are leaving from and where you are going');
   }
   const departDate = parseTargetDate(body.departDate);
   if (!departDate) throw new HttpError(400, 'Departure date is required');
