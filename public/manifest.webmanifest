@@ -1,6 +1,6 @@
 {
-  "name": "Wanderlist",
-  "short_name": "Wanderlist",
+  "name": "BucketQuest",
+  "short_name": "BucketQuest",
   "start_url": "/#/lists",
   "display": "standalone",
   "background_color": "#f6f3ec",

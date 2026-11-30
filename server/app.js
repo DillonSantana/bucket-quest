@@ -117,7 +117,7 @@ function createApp({
 } = {}) {
   const db = openDb(dbPath);
   const photosDir = uploadsDir || (dbPath === ':memory:'
-    ? fs.mkdtempSync(path.join(os.tmpdir(), 'wanderlist-photos-'))
+    ? fs.mkdtempSync(path.join(os.tmpdir(), 'bucketquest-photos-'))
     : path.join(path.dirname(dbPath), 'uploads'));
   fs.mkdirSync(photosDir, { recursive: true });
   const travel = createTravelService({ db, providers: providers || providersFromEnv() });

@@ -1,4 +1,4 @@
-# Wanderlist: Design and Functionality
+# BucketQuest: Design and Functionality
 
 A collaborative bucket list for travel and events. Friends build shared lists, vote on ideas, comment, and use a local Ollama model for suggestions and tips.
 
@@ -230,7 +230,7 @@ Use one simple chart (for example a break-even chart) and state each assumption 
 |---|---|---|---|
 | 1 | Title and team | Lead | 0:30 |
 | 2 | The problem: group plans die in chats | Presenter A | 0:45 |
-| 3 | What Wanderlist does (one screenshot) | Presenter A | 1:00 |
+| 3 | What BucketQuest does (one screenshot) | Presenter A | 1:00 |
 | 4 | Key features and goals | Presenter A | 1:00 |
 | 5 | Target market and value proposition | Presenter B | 1:00 |
 | 6 | Segments, channels, commercialisation | Presenter B | 1:00 |

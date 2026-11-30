@@ -1,4 +1,4 @@
-# Wanderlist
+# BucketQuest
 
 Collaborative travel and event bucket lists for friend groups, with an AI idea helper powered by [Ollama](https://ollama.com).
 
@@ -34,7 +34,7 @@ Configuration (environment variables):
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | HTTP port |
-| `DB_PATH` | `data/wanderlist.db` | SQLite file |
+| `DB_PATH` | `data/bucketquest.db` | SQLite file |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `OLLAMA_MODEL` | `llama3.2` | Model name |
 | `OLLAMA_TIMEOUT_MS` | `60000` | Max wait per AI request |

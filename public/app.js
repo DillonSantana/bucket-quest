@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  const TOKEN_KEY = 'wanderlist.token';
-  const TIPS_KEY = 'wanderlist.dismissedTips';
+  const TOKEN_KEY = 'bucketquest.token';
+  const TIPS_KEY = 'bucketquest.dismissedTips';
   const CATEGORY_LABELS = {
     travel: '✈️ Travel', food: '🍜 Food', outdoors: '🏔️ Outdoors',
     culture: '🎭 Culture', event: '🎟️ Event', other: '✨ Other',
@@ -682,7 +682,7 @@
 
   // ---------- router ----------
 
-  const SIGNED_OUT_KEY = 'wanderlist.signedOut';
+  const SIGNED_OUT_KEY = 'bucketquest.signedOut';
   function wasSignedOut() {
     try { return sessionStorage.getItem(SIGNED_OUT_KEY) === '1'; } catch { return false; }
   }
