@@ -97,18 +97,6 @@ h3 { font-size: 1.1rem; line-height: 1.3; margin: 8px 0 4px; }
 .back:hover { color: var(--ink); }
 
 /* ----- top bar ----- */
-.topbar {
-  position: sticky; top: 0; z-index: 10;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  height: 60px; padding: 0 28px;
-  background: var(--ink); color: var(--paper);
-}
-.topbar .brand { color: var(--paper); text-decoration: none; font-family: var(--font-display); font-weight: 600; font-size: 1.15rem; display: inline-flex; align-items: center; gap: 8px; }
-.topbar .brand::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--saffron); }
-.session { display: flex; align-items: center; gap: 10px; font-size: 0.92rem; }
-.btn.on-dark { background: transparent; border-color: rgba(251, 252, 252, 0.4); color: var(--paper); }
-.btn.on-dark:hover { background: rgba(251, 252, 252, 0.12); }
-
 /* ----- layout ----- */
 .container { min-width: 0; max-width: 1180px; width: 100%; padding: 32px 40px 80px; }
 
@@ -282,30 +270,8 @@ textarea { min-height: 80px; resize: vertical; }
 .photo .btn { margin: 6px 8px 8px; align-self: flex-start; }
 
 /* ----- web shell: sidebar navigation + content ----- */
-.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: calc(100vh - 60px); }
+.shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: calc(100vh - 72px); }
 .shell:has(#tabbar.hidden) { grid-template-columns: minmax(0, 1fr); }
-
-.tabbar {
-  position: sticky; top: 60px; align-self: start;
-  height: calc(100vh - 60px);
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 22px 14px;
-  background: var(--paper);
-  border-right: 1px solid var(--line);
-}
-.tabbar a {
-  position: relative;
-  display: flex; align-items: center; gap: 12px;
-  min-height: 44px; padding: 10px 14px; border-radius: 10px;
-  text-decoration: none; color: var(--ink-2); font-weight: 600; font-size: 0.98rem;
-}
-.tabbar a:hover { background: var(--route-tint); color: var(--ink); }
-.tabbar a.active { background: var(--route-tint); color: var(--ink); }
-.tabbar a.active::before {
-  content: ""; position: absolute; left: -14px; top: 10px; bottom: 10px;
-  width: 3px; border-radius: 3px; background: var(--saffron);
-}
-.tab-icon { font-size: 1.2rem; width: 26px; text-align: center; }
 
 /* ----- grouped rows (profile, friend pages, trip results) ----- */
 .ios-group { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -347,7 +313,6 @@ textarea { min-height: 80px; resize: vertical; }
 /* ----- small screens ----- */
 @media (max-width: 560px) {
   h1 { font-size: 1.6rem; }
-  .topbar { padding: 10px 14px; }
   .session .hello { display: none; }
   .page-actions .btn { width: 100%; }
   .action-bar > .row { width: 100%; }
@@ -360,14 +325,7 @@ textarea { min-height: 80px; resize: vertical; }
 
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .tabbar {
-    position: static; height: auto; flex-direction: row; gap: 0;
-    padding: 0 8px; border-right: 0; border-bottom: 1px solid var(--line);
-    overflow-x: auto;
-  }
-  .tabbar a { flex: 1; justify-content: center; flex-direction: column; gap: 2px; min-height: 56px; font-size: 0.8rem; padding: 8px 6px; }
-  .tabbar a.active::before { left: 30%; right: 30%; top: 0; bottom: auto; width: auto; height: 3px; }
-  .tab-icon { font-size: 1.3rem; width: auto; }
+
   .container { padding: 20px 16px 60px; }
 }
 
@@ -640,4 +598,118 @@ textarea { min-height: 80px; resize: vertical; }
 }
 @media (prefers-reduced-motion: reduce) {
   .item.celebrate .check { animation: none; }
+}
+
+/* ===================================================================
+   Header: a centred wordmark on a navy ink bar
+   =================================================================== */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+  height: 72px; padding: 0 28px;
+  background: var(--ink); color: var(--paper);
+}
+.topbar-side { display: block; }
+.brand {
+  display: inline-flex; align-items: center; gap: 12px;
+  color: var(--paper); text-decoration: none;
+  font-family: var(--font-display); font-weight: 600;
+  font-size: clamp(1.7rem, 3.4vw, 2.5rem); line-height: 1; letter-spacing: -0.02em;
+}
+.brand-mark {
+  width: 18px; height: 18px; flex: none; border-radius: 50%;
+  background: var(--saffron); box-shadow: 0 0 0 4px rgba(232, 166, 40, 0.22);
+}
+.session { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font-size: 0.92rem; }
+.session .hello { white-space: nowrap; }
+.btn.on-dark { background: transparent; border-color: rgba(251, 252, 252, 0.4); color: var(--paper); }
+.btn.on-dark:hover { background: rgba(251, 252, 252, 0.12); }
+
+/* ===================================================================
+   Sidebar: a trail of postage stamps joined by a dotted route
+   =================================================================== */
+.tabbar {
+  position: sticky; top: 72px; align-self: start;
+  height: calc(100vh - 72px);
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 30px 18px;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+}
+.tabbar::before {
+  content: ""; position: absolute;
+  left: 43px; top: 58px; bottom: 58px;
+  border-left: 2px dotted var(--line);
+}
+.tabbar a {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 16px;
+  min-height: 60px; padding: 4px 10px 4px 4px;
+  text-decoration: none; color: var(--ink-2);
+}
+.stamp {
+  flex: none; width: 52px; height: 52px;
+  display: grid; place-items: center;
+  background: var(--fog); color: var(--ink-2);
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(20, 33, 61, 0.06);
+  outline: 1.5px dashed color-mix(in srgb, var(--ink-2) 35%, transparent); outline-offset: -6px;
+  transform: rotate(-3deg);
+  transition: transform 0.22s ease, background 0.22s ease, color 0.22s ease;
+}
+.stamp svg { width: 26px; height: 26px; display: block; }
+.stop-label {
+  font-family: var(--font-display); font-weight: 600; font-size: 1.12rem; letter-spacing: -0.01em;
+  transition: color 0.2s ease;
+}
+.tabbar a:hover .stamp { transform: rotate(0deg) scale(1.06); background: var(--route-tint); color: var(--route-deep); }
+.tabbar a:hover .stop-label { color: var(--ink); }
+.tabbar a:focus-visible { outline: 3px solid var(--saffron); outline-offset: 2px; border-radius: 10px; }
+.tabbar a.active .stamp {
+  background: var(--ink); color: var(--saffron); border-color: var(--ink);
+  transform: rotate(-3deg);
+  box-shadow: 0 6px 14px rgba(20, 33, 61, 0.22);
+  animation: stamp-press 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.tabbar a.active .stop-label { color: var(--ink); }
+.tabbar a.active .stop-label::after {
+  content: ""; display: block; width: 36px; height: 3px; margin-top: 4px; border-radius: 3px; background: var(--saffron);
+}
+@keyframes stamp-press {
+  0% { transform: rotate(-3deg) scale(1.22); }
+  60% { transform: rotate(-3deg) scale(0.94); }
+  100% { transform: rotate(-3deg) scale(1); }
+}
+
+/* Phones: the trail becomes a row of small stamps under the header */
+@media (max-width: 860px) {
+  .tabbar {
+    position: static; height: auto; flex-direction: row; gap: 0; justify-content: space-around;
+    padding: 12px 8px; border-right: 0; border-bottom: 1px solid var(--line);
+  }
+  .tabbar::before { display: none; }
+  .tabbar a { flex: 1; flex-direction: column; justify-content: center; gap: 6px; min-height: 0; padding: 4px 2px; }
+  .stamp { width: 42px; height: 42px; }
+  .stamp svg { width: 22px; height: 22px; }
+  .stop-label { font-size: 0.8rem; }
+  .tabbar a.active .stop-label::after { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbar a.active .stamp, .stamp { animation: none; transition: none; }
+}
+
+/* Phones: the header stacks, with the wordmark centred above the session buttons */
+@media (max-width: 560px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    height: auto; padding: 12px 12px 10px; gap: 8px;
+  }
+  .topbar-side { display: none; }
+  .brand { font-size: 1.4rem; gap: 8px; }
+  .brand-mark { width: 12px; height: 12px; }
+  .session { width: 100%; justify-content: center; gap: 6px; min-width: 0; }
+  .session .btn { white-space: nowrap; padding: 4px 9px; font-size: 0.78rem; }
 }
