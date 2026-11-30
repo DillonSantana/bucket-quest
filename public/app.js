@@ -18,6 +18,8 @@
     'list-first-idea': 'Add the first idea. Everyone in the group can vote and comment on it.',
     'list-invite': 'Send the invite code to friends. Free lists hold up to 5 people.',
     'list-ai': 'Stuck? Tap Get ideas for suggestions that fit this group.',
+    'travel-add': 'Pick a list above, then tap Add to list on any flight or hotel.',
+    'events-start': 'Add an event you already know about, or ask for ideas and add the ones you like.',
     'trips-codes': 'Use airport codes, like JFK for New York or LIS for Lisbon. Results are sample data until a flight provider is connected.',
     'profile-friends': 'Friends see the lists you share with them. Add someone by username.',
   };
@@ -31,6 +33,8 @@
     aiOpen: false,
     aiResults: [],
     aiRequest: '',
+    eventIdeas: [],
+    pickedListId: null,
   };
 
   const app = document.getElementById('app');
@@ -531,23 +535,42 @@
     }).join('');
   }
 
-  function tripResults(r) {
+  // Shared list picker: travel and events both add to whichever list is chosen.
+  function listPicker(lists, id) {
+    if (!lists.length) {
+      return `<div class="empty"><p>Create a list first, then add items to it here.</p>
+              <p><a href="#/lists">Go to your lists</a></p></div>`;
+    }
+    const chosen = lists.some((l) => String(l.id) === String(state.pickedListId))
+      ? String(state.pickedListId) : String(lists[0].id);
+    return `
+      <label>Add to which list?
+        <select id="${id}" name="listId">
+          ${lists.map((l) => `<option value="${l.id}" ${String(l.id) === chosen ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+        </select>
+      </label>`;
+  }
+
+  function travelResults(r, hasLists) {
+    const addBtn = (kind, i) => (hasLists
+      ? `<button class="btn small" type="button" data-act="add-travel" data-kind="${kind}" data-index="${i}">Add to list</button>`
+      : '');
     const flights = r.flights.length
-      ? r.flights.map((f) => `
+      ? r.flights.map((f, i) => `
           <div class="result-row">
             <div><b>${esc(f.airline)}</b>
               <div class="sub">${esc(f.route)} · ${f.stops ? `${f.stops} stop${f.stops > 1 ? 's' : ''}` : 'Nonstop'}${f.departs ? ` · ${esc(String(f.departs).replace('T', ' '))}` : ''}</div>
             </div>
-            <div class="price">${esc(money(f.price, f.currency))}</div>
+            <div class="row-actions"><span class="price">${esc(money(f.price, f.currency))}</span>${addBtn('flight', i)}</div>
           </div>`).join('')
       : '<div class="result-row sub">No flights came back for these dates.</div>';
     const hotels = r.hotels.length
-      ? r.hotels.map((h) => `
+      ? r.hotels.map((h, i) => `
           <div class="result-row">
             <div><b>${esc(h.name)}</b>
               <div class="sub">${h.rating ? `★ ${esc(h.rating)} · ` : ''}${h.nights ? `${h.nights} night${h.nights > 1 ? 's' : ''}` : 'Stay'}</div>
             </div>
-            <div class="price">${esc(money(h.totalPrice ?? h.pricePerNight, h.currency))}</div>
+            <div class="row-actions"><span class="price">${esc(money(h.totalPrice ?? h.pricePerNight, h.currency))}</span>${addBtn('hotel', i)}</div>
           </div>`).join('')
       : '<div class="result-row sub">No hotels came back for this city.</div>';
     const analysis = r.aiError
@@ -563,11 +586,12 @@
       ${panel('Hotels', '', `<div class="ios-group">${hotels}</div>`)}`;
   }
 
-  async function renderTrips() {
-    const form = state.tripForm || {};
+  async function renderTravel() {
+    const [lists, form] = await Promise.all([api('GET', '/api/lists'), Promise.resolve(state.tripForm || {})]);
+    const hasLists = lists.length > 0;
     app.innerHTML = `
-      ${pageHead('Trips', 'Compare flights and stays for a trip.')}
-      ${escort('trips-codes')}
+      ${pageHead('Travel', 'Compare flights and stays, then add the ones you like to a list.')}
+      ${escort(state.trip ? 'travel-add' : 'trips-codes')}
       ${panel('Search a trip', 'Dates and codes are all you need.', `
         <form id="trip-form">
           <div class="form-grid">
@@ -591,7 +615,57 @@
             <button class="btn primary block" type="submit">Search trip</button>
           </div>
         </form>`)}
-      <div id="trip-results">${state.trip ? tripResults(state.trip) : ''}</div>`;
+      ${panel('Your list', 'Choose where results go when you tap Add to list.', `<div id="travel-picker">${listPicker(lists, 'target-list')}</div>`, { id: 'travel-picker-panel' })}
+      <div id="trip-results">${state.trip ? travelResults(state.trip, hasLists) : ''}</div>`;
+  }
+
+  async function renderEvents() {
+    const lists = await api('GET', '/api/lists');
+    const hasLists = lists.length > 0;
+    const ideas = state.eventIdeas.length
+      ? `<div class="suggestions">${state.eventIdeas.map((s, i) => `
+          <div class="suggestion">
+            <span class="chip accent">Event</span>
+            <b>${esc(s.title)}</b>
+            <span class="muted small">${esc(s.location)}</span>
+            <p>${esc(s.why)}</p>
+            ${hasLists ? `<button class="btn small" type="button" data-act="add-event-idea" data-index="${i}">Add to list</button>` : ''}
+          </div>`).join('')}</div>`
+      : '';
+    app.innerHTML = `
+      ${pageHead('Events', 'Concerts, festivals, matches and shows. Add them to a list your group shares.')}
+      ${escort('events-start')}
+      ${hasLists ? '' : panel('Create a list first', '', `<p class="muted">Events go into a list, so start one first.</p><p><a href="#/lists">Go to your lists</a></p>`)}
+      ${panel('Add an event', 'Something you already know about.', hasLists ? `
+        <form id="event-form" class="form-grid">
+          <label class="wide">Event name
+            <input name="title" required maxlength="120" placeholder="For example, Glastonbury 2027">
+          </label>
+          <label>Where
+            <input name="location" maxlength="120" placeholder="City or venue">
+          </label>
+          <label>Date (optional)
+            <input name="targetDate" type="date">
+          </label>
+          <label class="wide">Notes
+            <textarea name="notes" maxlength="1000" placeholder="Tickets, who is going, what to book"></textarea>
+          </label>
+          ${listPicker(lists, 'event-list')}
+          <div class="wide row">
+            <button class="btn primary" type="submit">Add event</button>
+          </div>
+        </form>` : '<p class="muted">Nothing to add to yet.</p>')}
+      ${panel('Get event ideas', 'The AI assistant suggests events that fit the list. Check dates and prices before you buy.', hasLists ? `
+        <form id="event-ai-form" class="form-grid">
+          <label class="wide">What kind of events? (optional)
+            <input name="request" maxlength="300" placeholder="For example, live music or outdoor festivals this summer">
+          </label>
+          ${listPicker(lists, 'event-ai-list')}
+          <div class="wide row">
+            <button class="btn accent" type="submit">Get event ideas</button>
+          </div>
+        </form>
+        ${ideas}` : '<p class="muted">Create a list to get ideas.</p>')}`;
   }
 
   async function renderProfile() {
@@ -716,7 +790,9 @@
     const hash = location.hash.replace(/^#/, '') || '/lists';
     const detail = hash.match(/^\/lists\/(\d+)$/);
     const person = hash.match(/^\/people\/(\d+)$/);
-    const tab = hash.startsWith('/trips') ? 'trips' : (hash.startsWith('/profile') || person) ? 'profile' : 'lists';
+    const tab = (hash.startsWith('/travel') || hash.startsWith('/trips')) ? 'travel'
+      : hash.startsWith('/events') ? 'events'
+      : (hash.startsWith('/profile') || person) ? 'profile' : 'lists';
     setActiveTab(tab);
     if (person) {
       try { return await renderPerson(Number(person[1])); } catch (err) {
@@ -731,7 +807,8 @@
         await renderList(Number(detail[1]));
         return loadPhotoImages(app);
       }
-      if (tab === 'trips') return await renderTrips();
+      if (tab === 'travel') return await renderTravel();
+      if (tab === 'events') return await renderEvents();
       if (tab === 'profile') return await renderProfile();
       return await renderLists();
     } catch (err) {
@@ -835,6 +912,40 @@
           toast('Added to your list');
           return route();
         }
+        case 'add-travel': {
+          const r = btn.dataset.kind === 'flight'
+            ? state.trip.flights[Number(btn.dataset.index)]
+            : state.trip.hotels[Number(btn.dataset.index)];
+          const listId = document.getElementById('target-list')?.value;
+          if (!r || !listId) return toast('Choose a list first', true);
+          const q = state.trip.query;
+          const isFlight = btn.dataset.kind === 'flight';
+          const note = isFlight
+            ? `${money(r.price, r.currency)}${r.stops ? `, ${r.stops} stop${r.stops > 1 ? 's' : ''}` : ', nonstop'}`
+            : `${money(r.totalPrice ?? r.pricePerNight, r.currency)} total`;
+          await api('POST', `/api/lists/${listId}/items`, {
+            title: isFlight ? `${r.airline} flight, ${r.route}` : r.name,
+            location: q.destination,
+            category: 'travel',
+            targetDate: q.departDate,
+            notes: `${note}${r.mode === 'sample' ? ' (sample price)' : ''}`,
+          });
+          state.pickedListId = listId;
+          toast('Added to your list');
+          return;
+        }
+        case 'add-event-idea': {
+          const s = state.eventIdeas[Number(btn.dataset.index)];
+          const listId = document.getElementById('event-ai-list')?.value;
+          if (!s || !listId) return toast('Choose a list first', true);
+          await api('POST', `/api/lists/${listId}/items`, {
+            title: s.title, location: s.location, category: 'event', notes: s.why,
+          });
+          state.pickedListId = listId;
+          state.eventIdeas.splice(Number(btn.dataset.index), 1);
+          toast('Added to your list');
+          return route();
+        }
         case 'sign-out':
           return signOut();
         case 'accept-friend':
@@ -914,14 +1025,31 @@
         toast('Friend added to the list');
         return route();
       }
+      if (form.id === 'event-form') {
+        state.pickedListId = data.listId;
+        await api('POST', `/api/lists/${data.listId}/items`, {
+          title: data.title, location: data.location, category: 'event',
+          targetDate: data.targetDate, notes: data.notes,
+        });
+        toast('Event added to your list');
+        return route();
+      }
+      if (form.id === 'event-ai-form') {
+        state.pickedListId = data.listId;
+        const request = (data.request || '').trim();
+        const result = await api('POST', `/api/lists/${data.listId}/ai/suggestions`, {
+          request: request ? `Events: ${request}` : 'Events: concerts, festivals, matches and shows',
+        });
+        state.eventIdeas = result.suggestions;
+        if (!state.eventIdeas.length) toast('No event ideas this time. Try a different request.', true);
+        return route();
+      }
       if (form.id === 'trip-form') {
         state.tripForm = data;
         const payload = { ...data, guests: Number(data.guests) || 1, returnDate: data.returnDate || '' };
         const result = await api('POST', '/api/research', payload);
         state.trip = result;
-        const box = document.getElementById('trip-results');
-        if (box) box.innerHTML = tripResults(result);
-        return;
+        return route();
       }
       if (form.dataset.form === 'comment') {
         await api('POST', `/api/items/${form.dataset.id}/comments`, { body: data.body });
