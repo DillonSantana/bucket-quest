@@ -242,6 +242,54 @@
     pos.y = Math.min(pos.y, innerHeight - 72);
   });
 
+  // ---------- flight loader: shown while the model is thinking ----------
+
+  const LOADER_LINES = ['Checking the map', 'Asking the local model', 'Packing a few good ideas', 'Almost landed'];
+  let loaderTimer = null;
+
+  function flightLoader(text = LOADER_LINES[0], compact = false) {
+    return `
+      <div class="flight-loader${compact ? ' compact' : ''}" role="status" aria-live="polite">
+        <div class="sky" aria-hidden="true">
+          <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
+          <div class="flight-path">
+            <div class="plane-wrap">
+              <span class="trail"></span>
+              <svg class="plane" viewBox="0 0 64 40" focusable="false">
+                <path d="M2 20 L25 16 L23 4 L30 3 L38 16 L57 14 Q63 14 63 20 Q63 26 57 26 L38 24 L30 37 L23 36 L25 24 L2 20 Z" fill="currentColor"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+        <p class="loader-line"><span>${esc(text)}</span><span class="dots" aria-hidden="true"></span></p>
+      </div>`;
+  }
+
+  // Puts the loader in a target box and cycles its status line until the result arrives.
+  function showLoader(targetId, compact = false) {
+    stopLoader();
+    const box = document.getElementById(targetId);
+    if (!box) return;
+    box.innerHTML = flightLoader(LOADER_LINES[0], compact);
+    if (compact) return;
+    let i = 0;
+    loaderTimer = setInterval(() => {
+      i = (i + 1) % LOADER_LINES.length;
+      const line = box.querySelector('.loader-line span');
+      if (line) line.textContent = LOADER_LINES[i];
+    }, 2400);
+  }
+
+  function stopLoader() {
+    if (loaderTimer) clearInterval(loaderTimer);
+    loaderTimer = null;
+  }
+
+  function clearLoaders() {
+    stopLoader();
+    document.querySelectorAll('.flight-loader').forEach((el) => el.remove());
+  }
+
   // ---------- layout helpers ----------
 
   function pageHead(title, lede, actions = '') {
@@ -493,7 +541,7 @@
          </div>
          <button class="btn primary" type="submit">Generate ideas</button>
        </form>
-       ${results}`, { tone: 'panel-ai' });
+       <div id="ai-results">${results}</div>`, { tone: 'panel-ai' });
   }
 
   async function renderList(id) {
@@ -785,7 +833,7 @@
             <button class="btn accent" type="submit">Get event ideas</button>
           </div>
         </form>
-        ${ideas}` : '<p class="muted">Create a list to get ideas.</p>')}`;
+        <div id="event-ideas">${ideas}</div>` : '<p class="muted">Create a list to get ideas.</p>')}`;
   }
 
   async function renderProfile() {
@@ -937,6 +985,7 @@
   }
 
   async function route() {
+    clearLoaders();
     state.escortTip = null;
     await routeScreen();
     syncEscort();
@@ -983,7 +1032,7 @@
           return route();
         case 'tips': {
           const slot = itemEl.querySelector('.tips-slot');
-          slot.innerHTML = '<p class="muted small">Thinking…</p>';
+          slot.innerHTML = flightLoader('Reading the notes', true);
           btn.disabled = true;
           try {
             const tips = await api('POST', `/api/items/${itemId}/ai/tips`);
@@ -1136,6 +1185,7 @@
       }
       if (form.id === 'ai-form') {
         state.aiRequest = data.request || '';
+        showLoader('ai-results');
         const result = await api('POST', `/api/lists/${listId}/ai/suggestions`, { request: state.aiRequest });
         state.aiResults = result.suggestions;
         if (!state.aiResults.length) toast('The assistant had no ideas this time. Try a different request.', true);
@@ -1163,6 +1213,7 @@
       if (form.id === 'event-ai-form') {
         state.pickedListId = data.listId;
         const request = (data.request || '').trim();
+        showLoader('event-ideas');
         const result = await api('POST', `/api/lists/${data.listId}/ai/suggestions`, {
           request: request ? `Events: ${request}` : 'Events: concerts, festivals, matches and shows',
         });
@@ -1173,6 +1224,7 @@
       if (form.id === 'trip-form') {
         state.tripForm = data;
         const payload = { ...data, guests: Number(data.guests) || 1, returnDate: data.returnDate || '' };
+        showLoader('trip-results');
         const result = await api('POST', '/api/research', payload);
         state.trip = result;
         return route();
@@ -1184,6 +1236,7 @@
     } catch (err) {
       toast(err.message, true);
     } finally {
+      clearLoaders();
       if (submit) submit.disabled = false;
     }
   });
