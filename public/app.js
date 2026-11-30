@@ -235,15 +235,19 @@
 
   // ---------- lists ----------
 
-  function streakStrip(s) {
+  function streakStrip(s, who = null) {
     const words = s.streak === 1 ? 'month' : 'months';
-    const note = s.streak === 0
-      ? 'Finish one idea this month to start a streak.'
-      : s.currentActive
-        ? 'Nice. Finish one more idea before the month ends to keep it going.'
-        : 'Finish one idea this month to keep your streak going.';
+    const note = who
+      ? (s.streak === 0
+        ? `${who} has not finished an idea in a month yet.`
+        : `${who} finished ideas ${s.streak} ${words} in a row.`)
+      : (s.streak === 0
+        ? 'Finish one idea this month to start a streak.'
+        : s.currentActive
+          ? 'Nice. Finish one more idea before the month ends to keep it going.'
+          : 'Finish one idea this month to keep your streak going.');
     return `
-      <section class="streak" aria-label="Your monthly streak">
+      <section class="streak" aria-label="${who ? `${esc(who)}'s` : 'Your'} monthly streak">
         <div class="streak-head">
           <p class="streak-count"><b>${s.streak}</b> ${words} in a row</p>
           <p class="muted small">${note}</p>
@@ -807,7 +811,8 @@
 
   async function renderFriends() {
     const social = await api('GET', '/api/friends').catch(() => ({ friends: [], incoming: [], outgoing: [] }));
-    const personLink = (p) => `<a class="ios-row link-row" href="#/people/${p.id}"><span>${esc(p.displayName)}</span><span class="muted">@${esc(p.username)} ›</span></a>`;
+    const streakLabel = (n) => (n === 0 ? 'No streak yet' : `${n}-month streak`);
+    const personLink = (p) => `<a class="ios-row link-row" href="#/people/${p.id}"><span>${esc(p.displayName)}</span><span class="muted">${p.streak !== undefined ? `${streakLabel(p.streak)} · ` : ''}@${esc(p.username)} ›</span></a>`;
     const hasRequests = social.incoming.length || social.outgoing.length;
     app.innerHTML = `
       ${pageHead('Friends', 'See who is in your groups, and what they have planned.')}
@@ -870,6 +875,7 @@
       <a href="#/friends" class="back">← Friends</a>
       ${pageHead(p.displayName, `@${p.username}`)}
       ${p.isFriend && !p.isMe ? `<p><button class="btn small ghost danger" type="button" data-act="remove-friend" data-id="${p.id}">Remove friend</button></p>` : ''}
+      ${p.isFriend && p.streak ? streakStrip(p.streak, p.displayName.split(' ')[0]) : ''}
       ${p.isFriend
         ? `${panel('Current bucket lists', '', `<div class="ios-group">${lists_(p.current)}</div>`)}
            ${panel('Past bucket lists', '', `<div class="ios-group">${lists_(p.past)}</div>`)}`

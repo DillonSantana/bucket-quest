@@ -55,7 +55,7 @@ It is safe to run again. It adds three friends, the demo account's lists and som
 npm test
 ```
 
-64 tests cover auth and sign-in throttling, membership rules, item permissions, votes and comments, the friends and member features, photo albums, travel data, demo seeding, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
+65 tests cover auth and sign-in throttling, membership rules, item permissions, votes and comments, the friends and member features, photo albums, travel data, demo seeding, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
 
 ## Project layout
 

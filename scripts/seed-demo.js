@@ -67,6 +67,9 @@ const LISTS = [
       { title: 'Open-air jazz on the river', location: 'Porto', category: 'event', targetDate: '2027-07-14', done: false, by: 'jordan', votes: ['maya', 'demo'], comments: [{ by: 'maya', body: 'I can do the second weekend.' }] },
       { title: 'Sunday market and street food', location: 'Lisbon', category: 'food', targetDate: '2027-06-20', done: false, by: 'maya', votes: ['jordan'] },
       { title: 'Camping at a summer festival', location: 'Portugal', category: 'outdoors', done: false, by: 'demo', votes: [] },
+      { title: 'Beach volleyball final', location: 'Porto', category: 'outdoors', done: true, doneAgo: 0, by: 'maya', votes: ['jordan'] },
+      { title: 'Open-air cinema night', location: 'Lisbon', category: 'event', done: true, doneAgo: 1, by: 'maya', votes: [] },
+      { title: 'Vinyl market', location: 'Lisbon', category: 'food', done: true, doneAgo: 0, by: 'jordan', votes: ['maya'] },
     ],
   },
   {

@@ -145,6 +145,16 @@ function createApp({
   };
   const reply = (status, body) => ({ __reply: true, status, body });
 
+  // Months in a row with an idea finished by this person (see monthStreak in util.js).
+  const userStreak = (userId) => monthStreak(
+    all(
+      `SELECT DISTINCT strftime('%Y-%m', completed_at) AS month FROM items
+       WHERE completed_by = ? AND done = 1 AND completed_at IS NOT NULL`,
+      userId,
+    ).map((r) => r.month).filter(Boolean),
+    new Date(),
+  );
+
   // ----- access helpers -----
 
   function userFromRequest(req) {
@@ -572,7 +582,8 @@ function createApp({
     );
     const person = ({ id, username, displayName }) => ({ id, username, displayName });
     return {
-      friends: rows.filter((r) => r.status === 'accepted').map(person),
+      friends: rows.filter((r) => r.status === 'accepted')
+        .map((r) => ({ ...person(r), streak: userStreak(r.id).streak })),
       incoming: rows.filter((r) => r.status === 'pending' && r.requestedBy !== user.id).map(person),
       outgoing: rows.filter((r) => r.status === 'pending' && r.requestedBy === user.id).map(person),
     };
@@ -619,7 +630,7 @@ function createApp({
     if (!person) throw new HttpError(404, 'User not found');
     const friend = person.id === user.id || areFriends(user.id, person.id);
     const profile = { id: person.id, username: person.username, displayName: person.displayName, isMe: person.id === user.id, isFriend: friend };
-    if (!friend) return { ...profile, current: [], past: [] };
+    if (!friend) return { ...profile, current: [], past: [], streak: null };
     const lists = all(
       `SELECT l.id, l.name, l.theme, l.archived
        FROM lists l
@@ -632,6 +643,7 @@ function createApp({
       ...profile,
       current: lists.filter((l) => !l.archived),
       past: lists.filter((l) => l.archived),
+      streak: userStreak(person.id),
     };
   });
 

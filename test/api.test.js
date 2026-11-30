@@ -956,6 +956,30 @@ describe('levels and monthly streaks', () => {
   });
 });
 
+describe("friends can see each other's streak", () => {
+  test('a friend sees the streak, a stranger does not', async () => {
+    const ana = await registerUser('StreakAna');
+    const ben = await registerUser('StreakBen');
+    const eve = await registerUser('StreakEve');
+    const anaId = (await call('GET', '/api/me', { token: ana.token })).data.id;
+    await call('POST', '/api/friends', { token: ana.token, body: { username: ben.username } });
+    await call('POST', `/api/friends/${anaId}/accept`, { token: ben.token });
+
+    const created = await call('POST', '/api/lists', { token: ana.token, body: { name: 'Ana list' } });
+    const item = (await call('POST', `/api/lists/${created.data.id}/items`, { token: ana.token, body: { title: 'Done one' } })).data;
+    await call('PATCH', `/api/items/${item.id}`, { token: ana.token, body: { done: true } });
+
+    const seen = await call('GET', `/api/users/${anaId}`, { token: ben.token });
+    assert.equal(seen.data.isFriend, true);
+    assert.equal(seen.data.streak.streak, 1);
+    const hidden = await call('GET', `/api/users/${anaId}`, { token: eve.token });
+    assert.equal(hidden.data.streak, null);
+
+    const friends = await call('GET', '/api/friends', { token: ben.token });
+    assert.equal(friends.data.friends.find((f) => f.id === anaId).streak, 1);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);
