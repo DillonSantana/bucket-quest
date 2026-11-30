@@ -7,8 +7,7 @@ These rules are what the app must enforce once the marketing and financial model
 | Use | Cost | What is allowed |
 |---|---|---|
 | Individual use | Free | Your own lists, ideas, AI ideas and tips, yearly goal, your photo album |
-| Collaboration subscription | $7 per month | Editing a shared list, inviting friends to it, shared albums, friends' streaks |
-| Live travel data | Paid add-on, per search | Live flight and hotel prices (when a provider is connected) |
+| Collaboration subscription | $10 per month | Editing a shared list, inviting friends to it, shared albums, friends' streaks |
 
 ## 2. The loophole: one person plans for everyone
 
@@ -70,7 +69,7 @@ A friend who wants to edit without the group pass pays their own subscription. N
 
 | Decision | Status |
 |---|---|
-| Subscription: $7 per person per month | Decided |
+| Subscription: $10 per person per month | Decided |
 | Group pass: $35 | Decided |
 | Group pass: lasts 45 days, or until 3 days after the trip's latest target date if that is later | Decided |
 | Group pass: up to 10 members | Decided |

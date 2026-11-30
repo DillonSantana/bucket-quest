@@ -2,7 +2,7 @@
 
 // Business rules (see docs/BUSINESS_RULES.md):
 //  - Individual use is free: a list with only its owner in it can always be edited.
-//  - Shared lists: editing needs a $7/month subscription, or a group pass on the list.
+//  - Shared lists: editing needs a $10/month subscription, or a group pass on the list.
 //  - A group pass covers up to 10 members, from the first to join, for 45 days,
 //    or until 3 days after the latest target date on the list if that is later.
 //  - Everyone else on a shared list is view-only (they can read, including comments).

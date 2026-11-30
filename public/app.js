@@ -885,7 +885,7 @@
             <span class="muted">${plan.subscribed ? `Active until ${fmtDay(plan.expiresAt)}` : 'Not subscribed'}</span>
           </div>
           <div class="ios-row">
-            <span>Individual subscription, $7 a month</span>
+            <span>Individual subscription, $10 a month</span>
             <button class="btn small primary" type="button" data-act="subscribe">${plan.subscribed ? 'Extend' : 'Subscribe'}</button>
           </div>
           <div class="ios-row">
