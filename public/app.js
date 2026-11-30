@@ -2,27 +2,11 @@
   'use strict';
 
   const TOKEN_KEY = 'bucketquest.token';
-  const TIPS_KEY = 'bucketquest.dismissedTips';
   const CATEGORY_LABELS = {
     travel: '✈️ Travel', food: '🍜 Food', outdoors: '🏔️ Outdoors',
     culture: '🎭 Culture', event: '🎟️ Event', other: '✨ Other',
   };
   const THEME_LABELS = { travel: 'Trips', events: 'Events', mixed: 'Mixed' };
-
-  // Escort's tips. Each one is short, says what to do next, and can be dismissed.
-  const TIPS = {
-    'auth-login': 'Hi, I’m Escort. I’ll point out the next step as you go.',
-    'auth-register': 'Friends find you by username, so pick one they will recognise.',
-    'lists-start': 'No lists yet. Make one, then send the invite code to your group.',
-    'lists-past': 'Lists you mark as past stay here, so the memories are not lost.',
-    'list-first-idea': 'Add the first idea. Everyone in the group can vote and comment on it.',
-    'list-invite': 'Send the invite code to friends. Free lists hold up to 5 people.',
-    'list-ai': 'Stuck? Tap Get ideas for suggestions that fit this group.',
-    'travel-add': 'Pick a list above, then tap Add to list on any flight or hotel.',
-    'events-start': 'Add an event you already know about, or ask for ideas and add the ones you like.',
-    'trips-codes': 'Type where you are leaving from and where you are going. Flights and hotels here are made-up demo data.',
-    'profile-friends': 'Friends see the lists you share with them. Add someone by username.',
-  };
 
   const state = {
     token: readToken(),
@@ -88,159 +72,6 @@
     if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status}). Try again.`);
     return data;
   }
-
-  // ---------- Escort and tips ----------
-
-  const ESCORT_SVG = `
-    <svg class="escort-avatar" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-      <path d="M32 3C20.4 3 11 12.5 11 24.2 11 40 32 61 32 61s21-21 21-36.8C53 12.5 43.6 3 32 3z" fill="#e8a628"/>
-      <circle cx="32" cy="24" r="12.5" fill="#fbfbf8"/>
-      <circle cx="27.6" cy="23" r="2.2" fill="#14213d"/>
-      <circle cx="36.4" cy="23" r="2.2" fill="#14213d"/>
-      <path d="M27 28.6c3 3 7 3 10 0" stroke="#14213d" stroke-width="2.1" fill="none" stroke-linecap="round"/>
-    </svg>`;
-
-  function readDismissed() {
-    try { return JSON.parse(localStorage.getItem(TIPS_KEY) || '[]'); } catch { return []; }
-  }
-  function dismissTip(id) {
-    try {
-      const list = readDismissed();
-      if (!list.includes(id)) list.push(id);
-      localStorage.setItem(TIPS_KEY, JSON.stringify(list));
-    } catch { /* storage unavailable: the tip simply returns next visit */ }
-  }
-  function resetTips() {
-    try { localStorage.removeItem(TIPS_KEY); } catch { /* nothing to reset */ }
-  }
-  const tipVisible = (id) => !readDismissed().includes(id);
-
-  // Screens announce their tip by calling escort(id). Escort itself is the floating avatar below.
-  function escort(id) {
-    state.escortTip = id || null;
-    return '';
-  }
-
-  // ---------- Escort: a floating avatar that bounces around the screen ----------
-
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pet = document.createElement('div');
-  pet.id = 'escort';
-  pet.className = 'escort-pet';
-  pet.innerHTML = `
-    <button class="escort-face" type="button" aria-label="Escort: show the tip for this screen" aria-expanded="false">${ESCORT_SVG}</button>
-    <div class="escort-bubble" role="note" hidden>
-      <span class="escort-name">Escort</span>
-      <p></p>
-      <button class="escort-dismiss" type="button" data-escort-dismiss>Got it</button>
-    </div>`;
-  document.body.appendChild(pet);
-  const petFace = pet.querySelector('.escort-face');
-  const petBubble = pet.querySelector('.escort-bubble');
-  const petText = petBubble.querySelector('p');
-  const pos = { x: 0, y: 0, vx: 70, vy: 52 };
-  let petPaused = false;
-  let petTipOpenedFor = null;
-  let petOpenedUntil = 0;
-  let petBubbleOpen = false;
-
-  function placePetStart() {
-    pos.x = Math.max(12, innerWidth - 110);
-    pos.y = Math.max(80, innerHeight - 170);
-  }
-  placePetStart();
-
-  function setBubble(open) {
-    petBubbleOpen = open;
-    petBubble.hidden = !open;
-    petFace.setAttribute('aria-expanded', String(open));
-    petPaused = open || petHover;
-  }
-  let petHover = false;
-
-  // Refresh Escort's text for the current screen. A new tip opens the bubble once, briefly.
-  function syncEscort() {
-    const id = state.escortTip;
-    const hasTip = Boolean(id && TIPS[id] && tipVisible(id));
-    if (hasTip) {
-      petText.textContent = TIPS[id];
-      if (petTipOpenedFor !== id) {
-        petTipOpenedFor = id;
-        setBubble(true);
-        petOpenedUntil = performance.now() + 9000;
-      }
-    } else {
-      petText.textContent = id ? 'Got it. I will be back when there is something new to point out.'
-        : 'Nothing to add on this screen. Click me any time for help.';
-      if (!petBubbleOpen) petTipOpenedFor = null;
-    }
-    pet.querySelector('.escort-dismiss').hidden = !hasTip;
-  }
-
-  petFace.addEventListener('click', () => {
-    const id = state.escortTip;
-    if (id) petTipOpenedFor = id;
-    setBubble(!petBubbleOpen);
-    petOpenedUntil = petBubbleOpen ? performance.now() + 12000 : 0;
-    if (!petBubbleOpen) petOpenedUntil = 0;
-    syncEscort();
-  });
-  petBubble.addEventListener('click', (e) => {
-    if (!e.target.closest('[data-escort-dismiss]')) return;
-    dismissTip(state.escortTip);
-    setBubble(false);
-    syncEscort();
-    route();
-  });
-  // Hover pauses Escort. The wrapper ignores pointers, so listen on the avatar and the bubble.
-  let hoverCount = 0;
-  const hoverOn = () => { hoverCount += 1; petHover = true; petPaused = true; };
-  const hoverOff = () => { hoverCount = Math.max(0, hoverCount - 1); petHover = hoverCount > 0; petPaused = petBubbleOpen || petHover; };
-  petFace.addEventListener('pointerenter', hoverOn);
-  petFace.addEventListener('pointerleave', hoverOff);
-  petBubble.addEventListener('pointerenter', hoverOn);
-  petBubble.addEventListener('pointerleave', hoverOff);
-
-  let petSquash = 0;
-  function bounce(axis) {
-    petSquash = performance.now();
-    if (axis === 'x') pos.vx = -pos.vx; else pos.vy = -pos.vy;
-    pet.classList.remove('squash');
-    void pet.offsetWidth;
-    pet.classList.add('squash');
-  }
-
-  let petLast = performance.now();
-  function petStep(now) {
-    const dt = Math.min(0.05, (now - petLast) / 1000);
-    petLast = now;
-    if (petBubbleOpen && petOpenedUntil && now > petOpenedUntil) setBubble(false);
-
-    const w = pet.offsetWidth || 64;
-    const h = pet.offsetHeight || 64;
-    const minY = 64;
-    const maxX = innerWidth - w - 8;
-    const maxY = innerHeight - h - 8;
-    if (!petPaused && !reduceMotion) {
-      pos.x += pos.vx * dt;
-      pos.y += pos.vy * dt;
-      if (pos.x < 8) { pos.x = 8; bounce('x'); }
-      if (pos.x > maxX) { pos.x = Math.max(8, maxX); bounce('x'); }
-      if (pos.y < minY) { pos.y = minY; bounce('y'); }
-      if (pos.y > maxY) { pos.y = Math.max(minY, maxY); bounce('y'); }
-    }
-    // A small hop on top of the travel, so it reads as bouncing rather than sliding.
-    const hop = reduceMotion || petPaused ? 0 : Math.abs(Math.sin(now / 260)) * -8;
-    pet.style.transform = `translate(${pos.x.toFixed(1)}px, ${(pos.y + hop).toFixed(1)}px)`;
-    pet.classList.toggle('flip', pos.x > innerWidth / 2);
-    pet.classList.toggle('hidden', !state.token && !state.user && !state.escortTip);
-    requestAnimationFrame(petStep);
-  }
-  requestAnimationFrame(petStep);
-  window.addEventListener('resize', () => {
-    pos.x = Math.min(pos.x, innerWidth - 72);
-    pos.y = Math.min(pos.y, innerHeight - 72);
-  });
 
   // ---------- flight loader: shown while the model is thinking ----------
 
@@ -341,7 +172,6 @@
   function renderAuth(mode = 'login') {
     const isLogin = mode === 'login';
     app.innerHTML = `
-      ${escort(isLogin ? 'auth-login' : 'auth-register')}
       <section class="panel auth">
         <div class="panel-body">
           <h1>${isLogin ? 'Welcome back' : 'Create your account'}</h1>
@@ -423,7 +253,6 @@
     app.innerHTML = `
       ${pageHead('Your lists', 'Trips and events your group is planning.',
         '<button class="btn primary" type="button" data-act="toggle-new-list">New list</button>')}
-      ${escort(tip)}
 
       <div id="new-list-form-wrap" class="hidden">
         ${panel('Start a new list', 'Give it a name. You can add ideas and invite friends next.', `
@@ -571,7 +400,6 @@
     app.innerHTML = `
       <a href="#/lists" class="back">← All lists</a>
       ${pageHead(list.name, list.description || 'No description yet.')}
-      ${escort(tip)}
 
       ${panel('Overview', '', `
         <div class="list-head">
@@ -758,7 +586,6 @@
     const hasLists = lists.length > 0;
     app.innerHTML = `
       ${pageHead('Travel', 'Compare flights and stays, then add the ones you like to a list.')}
-      ${escort(state.trip ? 'travel-add' : 'trips-codes')}
       ${panel('Search a trip', 'Pick two cities and some dates.', `
         <form id="trip-form">
           <div class="form-grid">
@@ -802,7 +629,6 @@
       : '';
     app.innerHTML = `
       ${pageHead('Events', 'Concerts, festivals, matches and shows. Add them to a list your group shares.')}
-      ${escort('events-start')}
       ${hasLists ? '' : panel('Create a list first', '', `<p class="muted">Events go into a list, so start one first.</p><p><a href="#/lists">Go to your lists</a></p>`)}
       ${panel('Add an event', 'Something you already know about.', hasLists ? `
         <form id="event-form" class="form-grid">
@@ -844,10 +670,8 @@
     ]);
     const personLink = (p) => `<a class="ios-row link-row" href="#/people/${p.id}"><span>${esc(p.displayName)}</span><span class="muted">@${esc(p.username)} ›</span></a>`;
     const aiText = !ai.online ? 'Offline' : ai.modelReady ? `Ready · ${ai.model}` : `Model "${ai.model}" not installed`;
-    const hasTips = Object.keys(TIPS).some((k) => !tipVisible(k));
     app.innerHTML = `
       ${pageHead('Profile', 'Your account, friends and settings.')}
-      ${escort('profile-friends')}
 
       ${panel('Account', '', `
         <div class="ios-group">
@@ -876,14 +700,6 @@
           ${providers.length
             ? providers.map((p) => `<div class="ios-row"><span>${esc(p.name)}</span><span class="muted">${p.mode === 'sample' ? 'Demo data' : 'Live'} · ${esc(p.kinds.join(', '))}</span></div>`).join('')
             : '<div class="ios-row"><span class="muted">No providers connected</span></div>'}
-        </div>`)}
-
-      ${panel('Help', '', `
-        <div class="ios-group">
-          <div class="ios-row">
-            <span>${hasTips ? 'Some tips are hidden.' : 'All tips are showing.'}</span>
-            <button class="btn small" type="button" data-act="reset-tips">Show tips again</button>
-          </div>
         </div>`)}
 
       ${panel('Session', '', `
@@ -986,9 +802,7 @@
 
   async function route() {
     clearLoaders();
-    state.escortTip = null;
     await routeScreen();
-    syncEscort();
   }
 
   // ---------- events ----------
@@ -1007,13 +821,6 @@
     const listId = state.lastListId;
     try {
       switch (act) {
-        case 'dismiss-tip':
-          dismissTip(btn.dataset.tip);
-          return route();
-        case 'reset-tips':
-          resetTips();
-          toast('Tips are back');
-          return route();
         case 'toggle-new-list':
           document.getElementById('new-list-form-wrap').classList.toggle('hidden');
           return;
