@@ -820,3 +820,8 @@ textarea { min-height: 80px; resize: vertical; }
   .bottle.land .bottle-body { animation: none; }
 }
 
+
+/* Subscriptions and group passes */
+.panel-access { border-left: 4px solid var(--saffron); }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.access-line { margin: 10px 0 0; }

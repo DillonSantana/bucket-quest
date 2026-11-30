@@ -152,6 +152,28 @@
     }
   }
 
+  // ---------- subscriptions and group passes ----------
+
+  const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
+  // Shown on a shared list: what this person can do, and how to get the access they need.
+  function accessPanel(list) {
+    if (!list.access || list.members.length <= 1) return '';
+    const passLine = list.activePassEnds
+      ? `<p class="access-line"><b>Group pass</b> covers this list until ${fmtDay(list.activePassEnds)}.</p>`
+      : '';
+    if (list.access.canEdit) {
+      return panel('Your access', list.access.reason, `${passLine}`, { tone: 'panel-access' });
+    }
+    return panel('View only', list.access.reason, `
+      <div class="plan-actions">
+        <button class="btn primary" type="button" data-act="subscribe">Subscribe, $7 a month</button>
+        <button class="btn accent" type="button" data-act="buy-pass" ${list.activePassEnds ? 'disabled' : ''}>Buy group pass, $35</button>
+      </div>
+      <p class="muted small">Individual subscription: $7 a month, to edit shared lists. Group pass: $35 for this list, up to 10 members, 45 days (or until 3 days after the trip date, if later). Demo checkout: nothing is charged.</p>
+      ${passLine}`, { tone: 'panel-access' });
+  }
+
   // ---------- layout helpers ----------
 
   function pageHead(title, lede, actions = '') {
@@ -514,6 +536,7 @@
       <a href="#/lists" class="back">← All lists</a>
       ${pageHead(list.name, list.description || 'No description yet.')}
 
+      ${accessPanel(list)}
       ${panel('Overview', '', `
         <div class="list-head">
           <div class="stack-tight">
@@ -857,6 +880,7 @@
 
   async function renderProfile() {
     const me = await api('GET', `/api/users/${state.user.id}`).catch(() => ({ current: [], past: [] }));
+    const plan = await api('GET', '/api/me/plan').catch(() => ({ subscribed: false, expiresAt: null }));
     const listRow = (l) => `<a class="ios-row link-row" href="#/lists/${l.id}"><span>${esc(l.name)}</span><span class="chip">${esc(THEME_LABELS[l.theme] || 'Mixed')}</span></a>`;
     const listGroup = (rows, empty) => `<div class="ios-group">${rows.length ? rows.map(listRow).join('') : `<div class="ios-row"><span class="muted">${empty}</span></div>`}</div>`;
     app.innerHTML = `
@@ -871,6 +895,23 @@
       ${panel(`Current bucket lists (${me.current.length})`, 'Lists you are still planning.', listGroup(me.current, 'No current lists. Start one from Lists.'))}
 
       ${panel(`Past bucket lists (${me.past.length})`, 'Archived trips and events.', listGroup(me.past, 'No past lists yet. Mark a list as past to keep it here.'))}
+
+      ${panel('Subscription', 'Individual use is always free. A subscription lets you collaborate on shared lists.', `
+        <div class="ios-group">
+          <div class="ios-row">
+            <span>Status</span>
+            <span class="muted">${plan.subscribed ? `Active until ${fmtDay(plan.expiresAt)}` : 'Not subscribed'}</span>
+          </div>
+          <div class="ios-row">
+            <span>Individual subscription, $7 a month</span>
+            <button class="btn small primary" type="button" data-act="subscribe">${plan.subscribed ? 'Extend' : 'Subscribe'}</button>
+          </div>
+          <div class="ios-row">
+            <span>Group pass, $35 per list</span>
+            <span class="muted">Up to 10 members, 45 days. Buy it from a shared list.</span>
+          </div>
+        </div>
+        <p class="muted small">Demo checkout: nothing is charged.</p>`)}
 
       ${panel('Session', '', `
         <div class="ios-group"><div class="ios-row ios-row-action"><button class="ios-action" type="button" data-act="sign-out">Sign out</button></div></div>`)}`;
@@ -1448,6 +1489,15 @@
           await api('POST', `/api/friends/${btn.dataset.id}/accept`, {});
           toast('Friend added');
           return route();
+        case 'subscribe':
+          await api('POST', '/api/billing/subscribe', {});
+          toast('Subscribed. Nothing was charged (demo checkout).');
+          return route();
+        case 'buy-pass': {
+          const bought = await api('POST', `/api/lists/${listId}/pass`, {});
+          toast(`Group pass bought until ${fmtDay(bought.expiresAt)}. Nothing was charged (demo checkout).`);
+          return route();
+        }
         case 'toggle-archive': {
           const list = await api('GET', `/api/lists/${listId}`);
           await api('PATCH', `/api/lists/${listId}`, { archived: !list.archived });
