@@ -746,14 +746,9 @@
   // ---------- profile ----------
 
   async function renderProfile() {
-    const [providers, ai, me] = await Promise.all([
-      api('GET', '/api/travel/providers').catch(() => []),
-      api('GET', '/api/ai/status').catch(() => ({ online: false })),
-      api('GET', `/api/users/${state.user.id}`).catch(() => ({ current: [], past: [] })),
-    ]);
+    const me = await api('GET', `/api/users/${state.user.id}`).catch(() => ({ current: [], past: [] }));
     const listRow = (l) => `<a class="ios-row link-row" href="#/lists/${l.id}"><span>${esc(l.name)}</span><span class="chip">${esc(THEME_LABELS[l.theme] || 'Mixed')}</span></a>`;
     const listGroup = (rows, empty) => `<div class="ios-group">${rows.length ? rows.map(listRow).join('') : `<div class="ios-row"><span class="muted">${empty}</span></div>`}</div>`;
-    const aiText = !ai.online ? 'Offline' : ai.modelReady ? `Ready · ${ai.model}` : `Model "${ai.model}" not installed`;
     app.innerHTML = `
       ${pageHead('Profile', 'Your account, your bucket lists and settings.')}
 
@@ -766,16 +761,6 @@
       ${panel(`Current bucket lists (${me.current.length})`, 'Lists you are still planning.', listGroup(me.current, 'No current lists. Start one from Lists.'))}
 
       ${panel(`Past bucket lists (${me.past.length})`, 'Archived trips and events.', listGroup(me.past, 'No past lists yet. Mark a list as past to keep it here.'))}
-
-      ${panel('AI assistant', 'Runs on your own machine, so there is no token cost.', `
-        <div class="ios-group"><div class="ios-row"><span>Ollama</span><span class="muted">${esc(aiText)}</span></div></div>`)}
-
-      ${panel('Travel data', '', `
-        <div class="ios-group">
-          ${providers.length
-            ? providers.map((p) => `<div class="ios-row"><span>${esc(p.name)}</span><span class="muted">${p.mode === 'sample' ? 'Demo data' : 'Live'} · ${esc(p.kinds.join(', '))}</span></div>`).join('')
-            : '<div class="ios-row"><span class="muted">No providers connected</span></div>'}
-        </div>`)}
 
       ${panel('Session', '', `
         <div class="ios-group"><div class="ios-row ios-row-action"><button class="ios-action" type="button" data-act="sign-out">Sign out</button></div></div>`)}`;
