@@ -38,6 +38,12 @@ The planner can buy a **group pass** for one list. The pass covers every member 
 
 A friend who wants to edit without the group pass pays their own subscription. Nothing about the group pass removes that option.
 
+## 2a. Adding people to a list
+
+- Anyone can join a shared list with its invite code. They can view it, including comments, for free.
+- Only people with a subscription, or covered by an active group pass, can add ideas, edit, vote, comment, add photos, or invite friends.
+- Inviting or adding someone does not give them editing rights. They are view-only until they subscribe or are covered by a group pass.
+
 ## 3. What the app must enforce
 
 | Rule | Check on the server |

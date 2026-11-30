@@ -10,6 +10,7 @@ const { createOllamaClient, LlmUnavailable } = require('./ollama');
 const ai = require('./ai');
 const { createTravelService, providersFromEnv } = require('./travel');
 const { createPictureService } = require('./pictures');
+const { createPlans } = require('./plans');
 const {
   THEMES, HttpError, clean, requireText, parseTargetDate, categoryOf, parseTripQuery,
   listProgress, monthStreak,
@@ -114,7 +115,8 @@ const ITEM_SELECT = `
  */
 function createApp({
   dbPath = ':memory:', ollama = createOllamaClient(), providers, uploadsDir,
-  freeMemberLimit = Number(process.env.FREE_MEMBER_LIMIT || 5),
+  // Demo checkout marks purchases as paid without charging anyone. Off in production.
+  demoCheckout = process.env.NODE_ENV !== 'production',
   picturesFetch, picturesGapMs,
   // Demo only: signs in a shared local account with no password. Off in production.
   autoSignIn = process.env.AUTO_SIGN_IN !== '0' && process.env.NODE_ENV !== 'production',
@@ -129,6 +131,7 @@ function createApp({
   db.prepare('DELETE FROM search_cache WHERE expires_at < ?').run(Date.now());
   const travel = createTravelService({ db, providers: providers || providersFromEnv(undefined, { ollama }) });
   const pictures = createPictureService({ db, fetchImpl: picturesFetch, minGapMs: picturesGapMs });
+  const plans = createPlans({ db });
   const all = (sql, ...params) => db.prepare(sql).all(...params);
   const get = (sql, ...params) => db.prepare(sql).get(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);
@@ -429,7 +432,6 @@ function createApp({
     const list = code ? get('SELECT id FROM lists WHERE invite_code = ?', code) : undefined;
     if (!list) throw new HttpError(404, 'No list matches that invite code');
     const already = get('SELECT 1 AS found FROM list_members WHERE list_id = ? AND user_id = ?', list.id, user.id);
-    if (!already) assertMemberRoom(list.id);
     run('INSERT OR IGNORE INTO list_members (list_id, user_id) VALUES (?, ?)', list.id, user.id);
     return { id: list.id };
   });
@@ -463,6 +465,8 @@ function createApp({
       archived: Boolean(list.archived),
       inviteCode: list.inviteCode,
       isOwner: list.ownerId === user.id,
+      access: plans.access(user.id, list.id),
+      activePassEnds: plans.activePass(list.id)?.expiresAt || null,
       members,
       items,
       ...listProgress(items.filter((i) => i.done).length, items.length),
@@ -483,6 +487,7 @@ function createApp({
 
   add('POST', '/api/lists/:id/items', async ({ params, body, user }) => {
     const list = requireMember(user.id, params.id);
+    plans.requireEditor(user.id, list.id, 'add ideas');
     const title = requireText(body.title, 'Title', 120);
     const { lastInsertRowid } = run(
       `INSERT INTO items (list_id, title, location, category, target_date, notes, created_by)
@@ -495,6 +500,7 @@ function createApp({
 
   add('PATCH', '/api/items/:id', async ({ params, body, user }) => {
     const item = requireItem(user.id, params.id);
+    plans.requireEditor(user.id, item.listId, 'change ideas');
     const next = {
       title: 'title' in body ? requireText(body.title, 'Title', 120) : item.title,
       location: 'location' in body ? clean(body.location, 120) : item.location,
@@ -520,6 +526,7 @@ function createApp({
 
   add('DELETE', '/api/items/:id', async ({ params, user }) => {
     const item = requireItem(user.id, params.id);
+    plans.requireEditor(user.id, item.listId, 'delete ideas');
     const list = get('SELECT owner_id AS ownerId FROM lists WHERE id = ?', item.listId);
     if (item.createdBy !== user.id && list.ownerId !== user.id) {
       throw new HttpError(403, 'Only the creator or the list owner can delete this item');
@@ -530,6 +537,7 @@ function createApp({
 
   add('POST', '/api/items/:id/vote', async ({ params, user }) => {
     const item = requireItem(user.id, params.id);
+    plans.requireEditor(user.id, item.listId, 'vote');
     const existing = get('SELECT 1 AS found FROM votes WHERE item_id = ? AND user_id = ?', item.id, user.id);
     if (existing) run('DELETE FROM votes WHERE item_id = ? AND user_id = ?', item.id, user.id);
     else run('INSERT INTO votes (item_id, user_id) VALUES (?, ?)', item.id, user.id);
@@ -538,6 +546,7 @@ function createApp({
 
   add('POST', '/api/items/:id/comments', async ({ params, body, user }) => {
     const item = requireItem(user.id, params.id);
+    plans.requireEditor(user.id, item.listId, 'comment');
     const text = requireText(body.body, 'Comment', 500);
     run('INSERT INTO comments (item_id, user_id, body) VALUES (?, ?, ?)', item.id, user.id, text);
     return reply(201, loadItem(item.id, user.id));
@@ -681,16 +690,6 @@ function createApp({
 
   // ----- collaboration on a list -----
 
-  // Membership is the paid lever: free lists have a member cap, and paid plans lift it.
-  // Plan storage and billing are not built yet; this enforces the free limit.
-  function assertMemberRoom(listId) {
-    const { n } = get('SELECT COUNT(*) AS n FROM list_members WHERE list_id = ?', listId);
-    if (n >= freeMemberLimit) {
-      throw new HttpError(402, `This list has reached the free limit of ${freeMemberLimit} members. Upgrade to add more people.`);
-    }
-  }
-
-
   add('PATCH', '/api/lists/:id', async ({ params, body, user }) => {
     const list = requireMember(user.id, params.id);
     if (typeof body.archived === 'boolean') {
@@ -704,6 +703,7 @@ function createApp({
 
   add('POST', '/api/lists/:id/members', async ({ params, body, user }) => {
     const list = requireMember(user.id, params.id);
+    plans.requireEditor(user.id, list.id, 'invite friends');
     const username = clean(body.username, 30).toLowerCase();
     const invitee = username ? get('SELECT id FROM users WHERE username = ?', username) : undefined;
     if (!invitee) throw new HttpError(404, 'No user with that username');
@@ -711,7 +711,6 @@ function createApp({
       throw new HttpError(403, 'You can only add people who are your friends');
     }
     const already = get('SELECT 1 AS found FROM list_members WHERE list_id = ? AND user_id = ?', list.id, invitee.id);
-    if (!already) assertMemberRoom(list.id);
     run('INSERT OR IGNORE INTO list_members (list_id, user_id) VALUES (?, ?)', list.id, invitee.id);
     return { ok: true };
   });
@@ -759,6 +758,7 @@ function createApp({
 
   add('POST', '/api/lists/:id/photos', async ({ params, body, user }) => {
     const list = requireMember(user.id, params.id);
+    plans.requireEditor(user.id, list.id, 'add photos');
     const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(body.dataUrl || '');
     if (!match) throw new HttpError(400, 'Send a JPEG, PNG or WebP image');
     const mime = match[1];
@@ -794,12 +794,31 @@ function createApp({
     );
     if (!photo) throw new HttpError(404, 'Photo not found');
     requireMember(user.id, photo.listId);
+    plans.requireEditor(user.id, photo.listId, 'remove photos');
     if (photo.uploadedBy !== user.id && photo.ownerId !== user.id) {
       throw new HttpError(403, 'Only the uploader or list owner can delete this photo');
     }
     run('DELETE FROM photos WHERE id = ?', photo.id);
     fs.rmSync(path.join(photosDir, photo.storedName), { force: true });
     return { ok: true };
+  });
+
+  // ----- plans and group passes (demo checkout: no money is taken yet) -----
+
+  add('GET', '/api/me/plan', async ({ user }) => {
+    const row = get('SELECT expires_at AS expiresAt FROM subscriptions WHERE user_id = ?', user.id);
+    return { subscribed: plans.isSubscribed(user.id), expiresAt: row ? row.expiresAt : null };
+  });
+
+  add('POST', '/api/billing/subscribe', async ({ user }) => {
+    if (!demoCheckout) throw new HttpError(404, 'Not found');
+    return plans.subscribe(user.id);
+  });
+
+  add('POST', '/api/lists/:id/pass', async ({ params, user }) => {
+    requireMember(user.id, params.id);
+    if (!demoCheckout) throw new HttpError(404, 'Not found');
+    return reply(201, { ...plans.buyPass(params.id), covers: plans.PASS_MAX_MEMBERS });
   });
 
   // ----- request handling -----
@@ -834,7 +853,7 @@ function createApp({
       }
       return send(res, 404, { error: 'Not found' });
     } catch (err) {
-      if (err instanceof HttpError) return send(res, err.status, { error: err.message });
+      if (Number.isInteger(err?.status)) return send(res, err.status, { error: err.message });
       if (err instanceof LlmUnavailable) return send(res, 503, { error: err.message });
       console.error(err);
       return send(res, 500, { error: 'Something went wrong on the server' });

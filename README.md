@@ -64,7 +64,7 @@ It clears the demo account's yearly goal and un-finishes the ideas it completed.
 npm test
 ```
 
-67 tests cover auth and sign-in throttling, membership rules, item permissions, votes and comments, the friends and member features, photo albums, travel data, demo seeding, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
+75 tests cover auth and sign-in throttling, membership rules, item permissions, votes and comments, the friends and member features, photo albums, travel data, demo seeding, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
 
 ## Project layout
 

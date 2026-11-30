@@ -86,6 +86,11 @@ async function call(method, path, { token, body } = {}) {
   return { status: res.status, data };
 }
 
+
+// Demo checkout: marks a person as subscribed so they can edit shared lists in tests.
+async function subscribe(u) {
+  return call('POST', '/api/billing/subscribe', { token: u.token });
+}
 let seq = 0;
 async function registerUser(displayName) {
   seq += 1;
@@ -236,6 +241,8 @@ describe('items, votes and comments', () => {
   before(async () => {
     owner = await registerUser('Host');
     friend = await registerUser('Buddy');
+    await subscribe(owner);
+    await subscribe(friend);
     const created = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Summer fest' } });
     listId = created.data.id;
     const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
@@ -308,6 +315,7 @@ describe('items, votes and comments', () => {
 
   test('only the creator or list owner can delete an item', async () => {
     const third = await registerUser('Guest');
+    await subscribe(third);
     const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
     await call('POST', '/api/lists/join', { token: third.token, body: { code } });
 
@@ -546,6 +554,8 @@ describe('friends, collaboration and photo albums', () => {
     ana = await registerUser('Ana');
     ben = await registerUser('Ben');
     cy = await registerUser('Cy');
+    await subscribe(ana);
+    await subscribe(ben);
     const created = await call('POST', '/api/lists', { token: ana.token, body: { name: 'Road trip 2027' } });
     listId = created.data.id;
   });
@@ -649,45 +659,96 @@ describe('friends, collaboration and photo albums', () => {
   });
 });
 
-describe('free member limit (membership is the paid lever)', () => {
-  test('invites and joins past the free limit return 402', async () => {
-    const { createApp: makeApp } = require('../server/app');
-    const small = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [createMockProvider()], freeMemberLimit: 2 });
-    await new Promise((resolve) => small.server.listen(0, '127.0.0.1', resolve));
-    const b = `http://127.0.0.1:${small.server.address().port}`;
-    const req = async (method, path, token, body) => {
-      const res = await fetch(b + path, {
-        method,
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      return { status: res.status, data: await res.json() };
-    };
-    try {
-      const reg = async (name) => (await req('POST', '/api/auth/register', null, { username: name, password: 'correct horse' })).data;
-      const owner = await reg('limit_owner');
-      const f1 = await reg('limit_f1');
-      const f2 = await reg('limit_f2');
-      const list = (await req('POST', '/api/lists', owner.token, { name: 'Capped' })).data;
-      const code = (await req('GET', `/api/lists/${list.id}`, owner.token)).data.inviteCode;
+describe('business rules: view only, subscriptions and group passes', () => {
+  let owner, friend, guest, listId;
+  const sharedList = async () => {
+    const created = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Rules list' } });
+    const id = created.data.id;
+    const code = (await call('GET', `/api/lists/${id}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: friend.token, body: { code } });
+    return id;
+  };
 
-      await req('POST', '/api/friends', owner.token, { username: f1.user.username });
-      await req('POST', '/api/friends', f1.token, { username: owner.user.username });
-      await req('POST', '/api/friends', owner.token, { username: f2.user.username });
-      await req('POST', '/api/friends', f2.token, { username: owner.user.username });
+  before(async () => {
+    owner = await registerUser('RuleOwner');
+    friend = await registerUser('RuleFriend');
+    guest = await registerUser('RuleGuest');
+    await subscribe(owner);
+    listId = await sharedList();
+  });
 
-      // owner + f1 = 2, the limit
-      assert.equal((await req('POST', `/api/lists/${list.id}/members`, owner.token, { username: f1.user.username })).status, 200);
-      const over = await req('POST', `/api/lists/${list.id}/members`, owner.token, { username: f2.user.username });
-      assert.equal(over.status, 402);
-      assert.match(over.data.error, /free limit of 2/);
+  test('a solo list is free to edit, a shared list is view only without a subscription', async () => {
+    const solo = await call('POST', '/api/lists', { token: guest.token, body: { name: 'Solo' } });
+    const add = await call('POST', `/api/lists/${solo.data.id}/items`, { token: guest.token, body: { title: 'Mine' } });
+    assert.equal(add.status, 201);
 
-      const joinOver = await req('POST', '/api/lists/join', f2.token, { code });
-      assert.equal(joinOver.status, 402);
-    } finally {
-      await new Promise((resolve) => small.server.close(resolve));
-      small.db.close();
+    const denied = await call('POST', `/api/lists/${listId}/items`, { token: friend.token, body: { title: 'Nope' } });
+    assert.equal(denied.status, 402);
+    assert.match(denied.data.error, /View only/);
+    const view = await call('GET', `/api/lists/${listId}`, { token: friend.token });
+    assert.equal(view.status, 200, 'view only can still read the list');
+    assert.equal(view.data.access.canEdit, false);
+  });
+
+  test('a view-only member can read comments but cannot comment or vote', async () => {
+    const item = (await call('POST', `/api/lists/${listId}/items`, { token: owner.token, body: { title: 'Talk about it' } })).data;
+    await call('POST', `/api/items/${item.id}/comments`, { token: owner.token, body: { body: 'Hello all' } });
+    const detail = await call('GET', `/api/lists/${listId}`, { token: friend.token });
+    assert.equal(detail.data.items.find((i) => i.id === item.id).comments[0].body, 'Hello all');
+    assert.equal((await call('POST', `/api/items/${item.id}/comments`, { token: friend.token, body: { body: 'Me' } })).status, 402);
+    assert.equal((await call('POST', `/api/items/${item.id}/vote`, { token: friend.token })).status, 402);
+  });
+
+  test('a subscription lets a friend edit the shared list', async () => {
+    await subscribe(friend);
+    const r = await call('POST', `/api/lists/${listId}/items`, { token: friend.token, body: { title: 'Now allowed' } });
+    assert.equal(r.status, 201);
+  });
+
+  test('a group pass covers the first 10 members, lasts 45 days, and is refused while one is active', async () => {
+    const big = await call('POST', '/api/lists', { token: guest.token, body: { name: 'Big group' } });
+    const bigId = big.data.id;
+    const code = (await call('GET', `/api/lists/${bigId}`, { token: guest.token })).data.inviteCode;
+    const people = [];
+    for (let i = 0; i < 10; i += 1) {
+      const u = await registerUser(`Pass${i}`);
+      people.push(u);
+      await call('POST', '/api/lists/join', { token: u.token, body: { code } });
     }
+    const late = await registerUser('PassLate');
+    await call('POST', '/api/lists/join', { token: late.token, body: { code } });
+
+    const bought = await call('POST', `/api/lists/${bigId}/pass`, { token: people[0].token });
+    assert.equal(bought.status, 201);
+    assert.equal(bought.data.covers, 10);
+    const days = (bought.data.expiresAt - Date.now()) / (24 * 60 * 60 * 1000);
+    assert.ok(days > 44 && days < 46, `about 45 days, got ${days}`);
+
+    // The list's creator is the first member, so the pass covers the creator and the first nine who joined.
+    assert.equal((await call('POST', `/api/lists/${bigId}/items`, { token: people[8].token, body: { title: 'Tenth' } })).status, 201);
+    assert.equal((await call('POST', `/api/lists/${bigId}/items`, { token: people[9].token, body: { title: 'Eleventh' } })).status, 402);
+    assert.equal((await call('POST', `/api/lists/${bigId}/items`, { token: late.token, body: { title: 'Twelfth' } })).status, 402);
+    assert.equal((await call('POST', `/api/lists/${bigId}/pass`, { token: people[1].token })).status, 409);
+  });
+
+  test('a group pass for a trip lasts until 3 days after the latest target date when that is later', async () => {
+    const trip = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Far trip' } });
+    const code = (await call('GET', `/api/lists/${trip.data.id}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: guest.token, body: { code } });
+    await call('POST', `/api/lists/${trip.data.id}/items`, { token: owner.token, body: { title: 'Flight', targetDate: '2040-06-10' } });
+    const bought = await call('POST', `/api/lists/${trip.data.id}/pass`, { token: owner.token });
+    assert.equal(bought.status, 201);
+    assert.equal(new Date(bought.data.expiresAt).toISOString().slice(0, 10), '2040-06-13');
+  });
+
+  test('inviting a friend needs an editor, and a subscription is shown on the person\'s plan', async () => {
+    const stranger = await registerUser('Invitee');
+    await call('POST', `/api/lists/${listId}/members`, { token: owner.token, body: { username: guest.username } }).catch(() => {});
+    await call('POST', '/api/lists/join', { token: guest.token, body: { code: (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode } });
+    const denied = await call('POST', `/api/lists/${listId}/members`, { token: guest.token, body: { username: stranger.username } });
+    assert.equal(denied.status, 402);
+    const plan = await call('GET', '/api/me/plan', { token: owner.token });
+    assert.equal(plan.data.subscribed, true);
   });
 });
 
@@ -771,6 +832,8 @@ describe('members with contributions', () => {
   test('each member shows what they have added on the list', async () => {
     const host = await registerUser('Host2');
     const guest = await registerUser('Guest2');
+    await subscribe(host);
+    await subscribe(guest);
     const created = await call('POST', '/api/lists', { token: host.token, body: { name: 'Contrib check' } });
     const listId = created.data.id;
     const code = (await call('GET', `/api/lists/${listId}`, { token: host.token })).data.inviteCode;
@@ -905,6 +968,8 @@ describe('leaving, removing and deleting', () => {
     owner = await registerUser('Ownerx');
     member = await registerUser('Memberx');
     outsider = await registerUser('Outsiderx');
+    await subscribe(owner);
+    await subscribe(member);
     listId = (await call('POST', '/api/lists', { token: owner.token, body: { name: 'Leave test' } })).data.id;
     const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
     await call('POST', '/api/lists/join', { token: member.token, body: { code } });

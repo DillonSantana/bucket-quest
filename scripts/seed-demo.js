@@ -110,6 +110,12 @@ function seedDemo(db) {
       const ids = { demo: userId('demo', 'Demo Traveler') };
       for (const p of PEOPLE) ids[p.key] = userId(p.username, p.displayName);
 
+      // The demo account is subscribed, so it can edit its shared lists.
+      run(
+        'INSERT INTO subscriptions (user_id, expires_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET expires_at = excluded.expires_at',
+        ids.demo, Date.now() + 365 * 24 * 60 * 60 * 1000,
+      );
+
       // Friends with the demo account (stored with the lower id first).
       for (const p of PEOPLE) {
         const [x, y] = ids.demo < ids[p.key] ? [ids.demo, ids[p.key]] : [ids[p.key], ids.demo];
