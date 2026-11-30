@@ -7,7 +7,7 @@ These rules are what the app must enforce once the marketing and financial model
 | Use | Cost | What is allowed |
 |---|---|---|
 | Individual use | Free | Your own lists, ideas, AI ideas and tips, yearly goal, your photo album |
-| Collaboration subscription | [Team to set] per month | Editing a shared list, inviting friends to it, shared albums, friends' streaks |
+| Collaboration subscription | $7 per month | Editing a shared list, inviting friends to it, shared albums, friends' streaks |
 | Live travel data | Paid add-on, per search | Live flight and hotel prices (when a provider is connected) |
 
 ## 2. The loophole: one person plans for everyone
@@ -57,7 +57,26 @@ A friend who wants to edit without the group pass pays their own subscription. N
 - A single person creating many accounts to get free editing: limit writes to accounts that are at least a day old and have a verified email **[to build]**.
 - Sharing a list publicly for editing: invite links grant view-only access by default.
 
-## 6. Decisions the team must make
+## 6. Decisions
+
+| Decision | Status |
+|---|---|
+| Subscription: $7 per person per month | Decided |
+| Group pass: $35 | Decided |
+| Group pass: covers 2 weeks | Proposed change: see below, pending team approval |
+| View-only guests can see comments | Decided |
+| Student discount | Open |
+
+### Review of the group pass
+
+The $7 subscription and $35 pass are reasonable. For a group, the pass costs $7 per person for two weeks, which is cheaper than a monthly subscription for each person. The price works, but the duration and group size need two changes:
+
+1. **Two weeks is too short for planning.** Trips are usually planned for one to three months, so the group would have to buy the pass again and again while still deciding. Proposed: 45 days, or until three days after the trip's latest target date, whichever is later.
+2. **No group size limit.** A pass for $35 covers any number of people, so a large group pays less per person than a small one. Proposed: up to 10 members per pass. Larger groups buy a second pass.
+
+Also, a member who already has a monthly subscription should not be charged twice. Their subscription stays in place while the pass runs.
+
+## 7. Decisions the team must make (remaining)
 
 1. The subscription price per person per month.
 2. The group pass price, and how long it lasts (one trip, or a fixed number of days).
