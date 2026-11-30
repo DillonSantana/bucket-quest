@@ -156,24 +156,6 @@
 
   const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
-  // Shown on a shared list: what this person can do, and how to get the access they need.
-  function accessPanel(list) {
-    if (!list.access || list.members.length <= 1) return '';
-    const passLine = list.activePassEnds
-      ? `<p class="access-line"><b>Group pass</b> covers this list until ${fmtDay(list.activePassEnds)}.</p>`
-      : '';
-    if (list.access.canEdit) {
-      return panel('Your access', list.access.reason, `${passLine}`, { tone: 'panel-access' });
-    }
-    return panel('View only', list.access.reason, `
-      <div class="plan-actions">
-        <button class="btn primary" type="button" data-act="subscribe">Subscribe, $7 a month</button>
-        <button class="btn accent" type="button" data-act="buy-pass" ${list.activePassEnds ? 'disabled' : ''}>Buy group pass, $35</button>
-      </div>
-      <p class="muted small">Individual subscription: $7 a month, to edit shared lists. Group pass: $35 for this list, up to 10 members, 45 days (or until 3 days after the trip date, if later). Demo checkout: nothing is charged.</p>
-      ${passLine}`, { tone: 'panel-access' });
-  }
-
   // ---------- layout helpers ----------
 
   function pageHead(title, lede, actions = '') {
@@ -536,7 +518,6 @@
       <a href="#/lists" class="back">← All lists</a>
       ${pageHead(list.name, list.description || 'No description yet.')}
 
-      ${accessPanel(list)}
       ${panel('Overview', '', `
         <div class="list-head">
           <div class="stack-tight">
@@ -617,6 +598,7 @@
                 <span><b>${m.votes}</b> vote${m.votes === 1 ? '' : 's'}</span>
                 <span><b>${m.comments}</b> comment${m.comments === 1 ? '' : 's'}</span>
               </span>
+              <span class="status-tag status-${m.status}">${{ subscription: 'Individual subscription', pass: 'Group pass', view: 'View only' }[m.status]}</span>
               ${m.isMe && !m.isOwner ? '<button class="btn small ghost danger" type="button" data-act="leave-list">Leave list</button>' : ''}
               ${list.isOwner && !m.isOwner && !m.isMe ? `<button class="btn small ghost danger" type="button" data-act="remove-member" data-id="${m.id}">Remove</button>` : ''}
             </li>`).join('')}

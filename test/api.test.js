@@ -687,7 +687,7 @@ describe('business rules: view only, subscriptions and group passes', () => {
     assert.match(denied.data.error, /View only/);
     const view = await call('GET', `/api/lists/${listId}`, { token: friend.token });
     assert.equal(view.status, 200, 'view only can still read the list');
-    assert.equal(view.data.access.canEdit, false);
+    assert.equal(view.data.members.find((m) => m.displayName === 'RuleFriend').status, 'view');
   });
 
   test('a view-only member can read comments but cannot comment or vote', async () => {

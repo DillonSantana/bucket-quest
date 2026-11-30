@@ -38,6 +38,13 @@ function createPlans({ db, now = () => Date.now() }) {
     ).map((r) => r.userId);
   }
 
+  // What a member has on this list: a subscription, a group pass, or view only.
+  function memberStatus(userId, listId) {
+    if (isSubscribed(userId)) return 'subscription';
+    if (activePass(listId) && passRoster(listId).includes(userId)) return 'pass';
+    return 'view';
+  }
+
   function memberCount(listId) {
     return get('SELECT COUNT(*) AS n FROM list_members WHERE list_id = ?', listId).n;
   }
@@ -98,7 +105,7 @@ function createPlans({ db, now = () => Date.now() }) {
     return { expiresAt: expires };
   }
 
-  return { access, requireEditor, subscribe, buyPass, activePass, isSubscribed, passRoster, memberCount, passEnd, PASS_MAX_MEMBERS };
+  return { access, memberStatus, requireEditor, subscribe, buyPass, activePass, isSubscribed, passRoster, memberCount, passEnd, PASS_MAX_MEMBERS };
 }
 
 module.exports = { createPlans, PASS_MAX_MEMBERS };

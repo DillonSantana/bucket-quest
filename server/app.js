@@ -452,6 +452,7 @@ function createApp({
       ...m,
       isOwner: m.id === list.ownerId,
       isMe: m.id === user.id,
+      status: plans.memberStatus(m.id, list.id),
       ideas: Number(m.ideas), ideasDone: Number(m.ideasDone),
       votes: Number(m.votes), comments: Number(m.comments),
     }));
@@ -465,8 +466,6 @@ function createApp({
       archived: Boolean(list.archived),
       inviteCode: list.inviteCode,
       isOwner: list.ownerId === user.id,
-      access: plans.access(user.id, list.id),
-      activePassEnds: plans.activePass(list.id)?.expiresAt || null,
       members,
       items,
       ...listProgress(items.filter((i) => i.done).length, items.length),

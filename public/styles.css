@@ -825,3 +825,9 @@ textarea { min-height: 80px; resize: vertical; }
 .panel-access { border-left: 4px solid var(--saffron); }
 .plan-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .access-line { margin: 10px 0 0; }
+
+/* Member status on a shared list */
+.status-tag { font-size: 0.78rem; font-weight: 600; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2); }
+.status-subscription { background: var(--ok-tint); border-color: var(--ok); color: var(--ok); }
+.status-pass { background: var(--saffron-tint); border-color: var(--saffron); color: var(--saffron-ink); }
+.status-view { color: var(--muted); }
