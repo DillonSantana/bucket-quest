@@ -776,6 +776,90 @@ describe('members with contributions', () => {
   });
 });
 
+describe('map and pictures for ideas', () => {
+  // Stand-in for OpenStreetMap and Wikipedia. Counts calls so caching can be checked.
+  const calls = { geo: 0, photo: 0 };
+  const placesFetch = async (url) => {
+    if (url.includes('nominatim.openstreetmap.org')) {
+      calls.geo += 1;
+      if (url.includes('Nowhere')) return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify([{ lat: '38.7223', lon: '-9.1393', display_name: 'Lisbon, Portugal' }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('en.wikipedia.org')) {
+      calls.photo += 1;
+      const body = { query: { pages: { 1: { title: 'Lisbon', fullurl: 'https://en.wikipedia.org/wiki/Lisbon', thumbnail: { source: 'https://upload.example/lisbon.jpg' } } } } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('nope', { status: 500 });
+  };
+  let user;
+  let listId;
+  before(async () => {
+    const { createApp: makeApp } = require('../server/app');
+    global.__placesApp = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [], placesFetch, placesGapMs: 0 });
+    await new Promise((resolve) => global.__placesApp.server.listen(0, '127.0.0.1', resolve));
+    global.__placesBase = `http://127.0.0.1:${global.__placesApp.server.address().port}`;
+    const reg = await fetch(`${global.__placesBase}/api/auth/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'mapper', password: 'correct horse' }),
+    });
+    user = await reg.json();
+    const created = await fetch(`${global.__placesBase}/api/lists`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+      body: JSON.stringify({ name: 'Map test' }),
+    });
+    listId = (await created.json()).id;
+    for (const body of [
+      { title: 'Tram ride', location: 'Lisbon' },
+      { title: 'Stay somewhere', location: 'Nowhere' },
+      { title: 'Just an idea' },
+    ]) {
+      await fetch(`${global.__placesBase}/api/lists/${listId}/items`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+        body: JSON.stringify(body),
+      });
+    }
+  });
+  after(async () => {
+    await new Promise((resolve) => global.__placesApp.server.close(resolve));
+    global.__placesApp.db.close();
+  });
+
+  test('ideas with a findable place get coordinates and a picture', async () => {
+    const r = await (await fetch(`${global.__placesBase}/api/lists/${listId}/places`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+    })).json();
+    assert.equal(r.places.length, 1);
+    assert.equal(r.places[0].title, 'Tram ride');
+    assert.equal(r.places[0].lat, 38.7223);
+    assert.equal(r.places[0].photo, 'https://upload.example/lisbon.jpg');
+  });
+
+  test('ideas that cannot be placed are listed with a reason', async () => {
+    const r = await (await fetch(`${global.__placesBase}/api/lists/${listId}/places`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+    })).json();
+    const reasons = Object.fromEntries(r.missing.map((m) => [m.title, m.reason]));
+    assert.match(reasons['Stay somewhere'], /Could not find "Nowhere"/);
+    assert.equal(reasons['Just an idea'], 'No location added');
+  });
+
+  test('repeat lookups come from the cache, not the outside services', async () => {
+    const before = { ...calls };
+    await fetch(`${global.__placesBase}/api/lists/${listId}/places`, { headers: { Authorization: `Bearer ${user.token}` } });
+    assert.deepEqual(calls, before);
+  });
+
+  test('places are private to members of the list', async () => {
+    const stranger = await (await fetch(`${global.__placesBase}/api/auth/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'nosy_one', password: 'correct horse' }),
+    })).json();
+    const r = await fetch(`${global.__placesBase}/api/lists/${listId}/places`, { headers: { Authorization: `Bearer ${stranger.token}` } });
+    assert.equal(r.status, 404);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

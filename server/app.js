@@ -9,6 +9,7 @@ const { openDb } = require('./db');
 const { createOllamaClient, LlmUnavailable } = require('./ollama');
 const ai = require('./ai');
 const { createTravelService, providersFromEnv } = require('./travel');
+const { createPlacesService } = require('./places');
 const {
   THEMES, HttpError, clean, requireText, parseTargetDate, categoryOf, parseTripQuery,
 } = require('./util');
@@ -26,6 +27,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
 };
 
@@ -112,6 +114,7 @@ const ITEM_SELECT = `
 function createApp({
   dbPath = ':memory:', ollama = createOllamaClient(), providers, uploadsDir,
   freeMemberLimit = Number(process.env.FREE_MEMBER_LIMIT || 5),
+  placesFetch, placesGapMs,
   // Demo only: signs in a shared local account with no password. Off in production.
   autoSignIn = process.env.AUTO_SIGN_IN !== '0' && process.env.NODE_ENV !== 'production',
 } = {}) {
@@ -121,6 +124,7 @@ function createApp({
     : path.join(path.dirname(dbPath), 'uploads'));
   fs.mkdirSync(photosDir, { recursive: true });
   const travel = createTravelService({ db, providers: providers || providersFromEnv(undefined, { ollama }) });
+  const places = createPlacesService({ db, fetchImpl: placesFetch, minGapMs: placesGapMs });
   const all = (sql, ...params) => db.prepare(sql).all(...params);
   const get = (sql, ...params) => db.prepare(sql).get(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);
@@ -474,6 +478,14 @@ function createApp({
     const item = requireItem(user.id, params.id);
     const raw = await ollama.generateJson(ai.tipsPrompt(loadItem(item.id, user.id)));
     return ai.parseTips(raw);
+  });
+
+  // ----- map and pictures for a list's ideas -----
+
+  add('GET', '/api/lists/:id/places', async ({ params, user }) => {
+    requireMember(user.id, params.id);
+    const items = all('SELECT id, title, location FROM items WHERE list_id = ? ORDER BY id', params.id);
+    return places.forItems(items);
   });
 
   // ----- travel research (sample or live providers, summarised by Ollama) -----
