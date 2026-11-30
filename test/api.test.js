@@ -725,6 +725,26 @@ describe('demo travel data from Ollama', () => {
   });
 });
 
+describe('demo seed data', () => {
+  test('adds friends and lists once, and running it again changes nothing', async () => {
+    const { seedDemo, LISTS } = require('../scripts/seed-demo');
+    const { openDb } = require('../server/db');
+    const db = openDb(':memory:');
+    const first = seedDemo(db);
+    assert.equal(first.listsAdded, LISTS.length);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM friendships WHERE status = 'accepted'").get().n, 3);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM lists WHERE archived = 1').get().n, 2, 'two past lists');
+    const demoId = db.prepare("SELECT id FROM users WHERE username = 'demo'").get().id;
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM list_members WHERE user_id = ?').get(demoId).n, LISTS.length);
+
+    const second = seedDemo(db);
+    assert.equal(second.listsAdded, 0);
+    assert.equal(second.listsSkipped, LISTS.length);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM lists').get().n, LISTS.length);
+    db.close();
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

@@ -39,6 +39,16 @@ Configuration (environment variables):
 | `OLLAMA_MODEL` | `llama3.2` | Model name |
 | `OLLAMA_TIMEOUT_MS` | `60000` | Max wait per AI request |
 
+## Demo data
+
+To fill the app with demo friends and lists (two current, two past), run this once:
+
+```bash
+npm run seed:demo
+```
+
+It is safe to run again. It adds three friends, the demo account's lists and some votes and comments. The people it creates can't be signed into.
+
 ## Test
 
 ```bash
