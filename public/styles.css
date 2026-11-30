@@ -771,3 +771,26 @@ textarea { min-height: 80px; resize: vertical; }
 .b2 { --c: var(--ok); }
 .b3 { --c: var(--red); }
 .rail-note { margin: 14px 0 0; max-width: 24ch; }
+
+/* A ball flying into the bottle, and the bottle reacting when it lands */
+.ball.flyer {
+  position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none;
+  width: 26px; height: 26px; will-change: transform;
+}
+.ball.incoming { visibility: hidden; }
+.ball.settle { animation: ball-settle 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+@keyframes ball-settle {
+  0% { transform: translateY(-14px) scale(0.5); }
+  60% { transform: translateY(2px) scale(1.12); }
+  100% { transform: none; }
+}
+.bottle.land .bottle-body { animation: bottle-squash 0.6s ease-out; }
+@keyframes bottle-squash {
+  0% { transform: scale(1); }
+  25% { transform: scale(1.035, 0.955); }
+  60% { transform: scale(0.985, 1.015); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ball.settle, .bottle.land .bottle-body { animation: none; }
+}

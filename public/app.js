@@ -968,12 +968,67 @@
 
   // ---------- yearly goal and bottle (right-hand panel) ----------
 
+  // A finished idea's ball leaves its tick, arcs across the screen, and drops into the bottle.
+  function flyToBottle(from) {
+    const bottle = rail.querySelector('.bottle');
+    const body = rail.querySelector('.bottle-body');
+    const incoming = rail.querySelector('.ball.incoming');
+    if (!bottle || !body || rail.classList.contains('hidden')) return;
+
+    const landed = () => {
+      if (incoming) {
+        incoming.classList.remove('incoming');
+        incoming.classList.add('settle');
+      }
+      bottle.classList.add('land');
+      setTimeout(() => bottle.classList.remove('land'), 650);
+    };
+
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !incoming || !from || !incoming.animate) {
+      landed();
+      return;
+    }
+
+    const size = 26;
+    const target = incoming.getBoundingClientRect();
+    const x0 = from.left + from.width / 2 - size / 2;
+    const y0 = from.top + from.height / 2 - size / 2;
+    const x1 = target.left + target.width / 2 - size / 2;
+    const y1 = target.top + target.height / 2 - size / 2;
+    // A quadratic curve that rises above both ends, so the ball arcs rather than sliding.
+    const cx = (x0 + x1) / 2;
+    const cy = Math.min(y0, y1) - Math.max(140, Math.abs(x1 - x0) * 0.35);
+
+    const frames = [];
+    const steps = 28;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1;
+      const y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
+      const scale = 1 + 0.3 * Math.sin(Math.PI * t);
+      frames.push({ transform: `translate(${x}px, ${y}px) rotate(${t * 900}deg) scale(${scale})` });
+    }
+
+    const ghost = document.createElement('i');
+    ghost.className = 'ball flyer';
+    ghost.style.setProperty('--c', getComputedStyle(incoming).getPropertyValue('--c') || 'var(--saffron)');
+    document.body.appendChild(ghost);
+    const flight = ghost.animate(frames, { duration: 1000, easing: 'linear', fill: 'forwards' });
+    flight.finished.then(() => {
+      ghost.remove();
+      landed();
+    }).catch(() => { ghost.remove(); landed(); });
+  }
+
   const BALL_LIMIT = 60;
 
-  function bottleHtml(done, target, year) {
+  function bottleHtml(done, target, year, incoming = false) {
     const shown = Math.min(done, BALL_LIMIT);
     const extra = done - shown;
-    const balls = Array.from({ length: shown }, (_, i) => `<i class="ball b${i % 4}"></i>`).join('');
+    const balls = Array.from({ length: shown }, (_, i) => (
+      `<i class="ball b${i % 4}${incoming && i === shown - 1 && done <= BALL_LIMIT ? ' incoming' : ''}"></i>`
+    )).join('');
     const headline = target
       ? `${done} of ${target} ideas done`
       : `Set your ${year} goal`;
@@ -1006,7 +1061,7 @@
     }
     const goal = await api('GET', '/api/me/goal').catch(() => null);
     if (!goal) { rail.classList.add('hidden'); return; }
-    rail.innerHTML = bottleHtml(goal.done, goal.target, goal.year);
+    rail.innerHTML = bottleHtml(goal.done, goal.target, goal.year, Boolean(state.flyFrom));
     rail.classList.remove('hidden');
   }
 
@@ -1014,6 +1069,11 @@
     clearLoaders();
     await routeScreen();
     await renderRail(state.tab);
+    if (state.flyFrom) {
+      const from = state.flyFrom;
+      state.flyFrom = null;
+      flyToBottle(from);
+    }
     // Play the pop once: clear the marker so later re-renders stay still.
     state.celebrateId = null;
     // Remove the class once the pop has finished, so it plays fully and does not replay on later renders.
@@ -1048,6 +1108,7 @@
           const finishing = itemEl.dataset.done !== '1';
           if (finishing) {
             state.celebrateId = itemId;
+            state.flyFrom = btn.getBoundingClientRect();
           } else if (window.Sfx) {
             Sfx.play('tick');
           }
