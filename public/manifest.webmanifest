@@ -1,0 +1,8 @@
+{
+  "name": "Wanderlist",
+  "short_name": "Wanderlist",
+  "start_url": "/#/lists",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#0f766e"
+}

@@ -1,0 +1,673 @@
+'use strict';
+
+const { test, before, after, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { createApp } = require('../server/app');
+const { createOllamaClient, LlmUnavailable } = require('../server/ollama');
+
+// ---------- fake Ollama used by the app under test ----------
+
+let aiMode = 'ok'; // 'ok' | 'offline'
+const researchPrompts = [];
+const fakeOllama = {
+  model: 'llama3.2',
+  async status() {
+    return { online: aiMode === 'ok', model: 'llama3.2', modelReady: aiMode === 'ok' };
+  },
+  async generateJson(prompt) {
+    if (aiMode === 'offline') throw new LlmUnavailable('The AI assistant is offline.');
+    if (prompt.includes('"highlights"')) {
+      researchPrompts.push(prompt);
+      return { summary: 'Sample flights are cheapest; the harbour hotel is the best value.', highlights: ['Fly early', 'Book the harbour hotel', 'x'.repeat(300)] };
+    }
+    if (prompt.includes('"suggestions"')) {
+      return {
+        suggestions: [
+          { title: 'Hike the Dolomites', location: 'Italy', category: 'outdoors', why: 'Stunning views.' },
+          { title: '', location: 'Nowhere', category: 'travel', why: 'Empty title is dropped.' },
+          { title: 'Mystery trip', location: 'Somewhere', category: 'bogus', why: 'Bad category.' },
+        ],
+      };
+    }
+    return {
+      summary: 'Go early in the morning.',
+      tips: ['Book ahead', '', 'Bring layers'],
+      bestTime: 'June to September',
+      budgetHint: '$50-$120',
+    };
+  },
+};
+
+const { createMockProvider } = require('../server/travel/mock');
+const { server, db } = createApp({
+  dbPath: ':memory:',
+  ollama: fakeOllama,
+  providers: [createMockProvider()],
+});
+let base;
+
+before(async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+});
+
+async function call(method, path, { token, body } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(base + path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  return { status: res.status, data };
+}
+
+let seq = 0;
+async function registerUser(displayName) {
+  seq += 1;
+  const username = `friend${seq}`;
+  const { status, data } = await call('POST', '/api/auth/register', {
+    body: { username, password: 'correct horse', displayName },
+  });
+  assert.equal(status, 201);
+  return { token: data.token, id: data.user.id, username, displayName };
+}
+
+describe('auth', () => {
+  test('rejects weak passwords and invalid usernames', async () => {
+    let r = await call('POST', '/api/auth/register', { body: { username: 'abc', password: 'short' } });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /8 characters/);
+
+    r = await call('POST', '/api/auth/register', { body: { username: 'no spaces!', password: 'longenough' } });
+    assert.equal(r.status, 400);
+  });
+
+  test('registers, rejects duplicates case-insensitively, and logs in', async () => {
+    const r1 = await call('POST', '/api/auth/register', {
+      body: { username: 'Alice_Trips', password: 'longenough', displayName: 'Alice' },
+    });
+    assert.equal(r1.status, 201);
+    assert.ok(r1.data.token);
+
+    const dup = await call('POST', '/api/auth/register', {
+      body: { username: 'alice_trips', password: 'longenough' },
+    });
+    assert.equal(dup.status, 409);
+
+    const bad = await call('POST', '/api/auth/login', { body: { username: 'alice_trips', password: 'wrongpass' } });
+    assert.equal(bad.status, 401);
+
+    const ok = await call('POST', '/api/auth/login', { body: { username: 'ALICE_TRIPS', password: 'longenough' } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.user.displayName, 'Alice');
+  });
+
+  test('protected routes need a valid token, and logout revokes it', async () => {
+    const u = await registerUser('Temp');
+    assert.equal((await call('GET', '/api/lists')).status, 401);
+    assert.equal((await call('GET', '/api/me', { token: u.token })).status, 200);
+
+    await call('POST', '/api/auth/logout', { token: u.token, body: {} });
+    assert.equal((await call('GET', '/api/me', { token: u.token })).status, 401);
+  });
+});
+
+describe('demo auto sign-in', () => {
+  test('signs in the demo account without a password when enabled', async () => {
+    const r = await call('POST', '/api/auth/auto', { body: {} });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.user.username, 'demo');
+    assert.equal((await call('GET', '/api/me', { token: r.data.token })).status, 200);
+    const again = await call('POST', '/api/auth/auto', { body: {} });
+    assert.equal(again.data.user.id, r.data.user.id, 'same demo account each time');
+  });
+
+  test('is unavailable when disabled', async () => {
+    const { createApp: makeApp } = require('../server/app');
+    const off = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [], autoSignIn: false });
+    await new Promise((resolve) => off.server.listen(0, '127.0.0.1', resolve));
+    try {
+      const res = await fetch(`http://127.0.0.1:${off.server.address().port}/api/auth/auto`, { method: 'POST' });
+      assert.equal(res.status, 404);
+    } finally {
+      await new Promise((resolve) => off.server.close(resolve));
+      off.db.close();
+    }
+  });
+});
+
+describe('lists and collaboration', () => {
+  let owner;
+  let friend;
+  let outsider;
+  let listId;
+  let inviteCode;
+
+  before(async () => {
+    owner = await registerUser('Owner');
+    friend = await registerUser('Friend');
+    outsider = await registerUser('Outsider');
+  });
+
+  test('owner creates a list with a theme and invite code', async () => {
+    const r = await call('POST', '/api/lists', {
+      token: owner.token,
+      body: { name: 'Japan 2027', description: 'Cherry blossoms and ramen', theme: 'travel' },
+    });
+    assert.equal(r.status, 201);
+    listId = r.data.id;
+
+    const detail = await call('GET', `/api/lists/${listId}`, { token: owner.token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.theme, 'travel');
+    assert.equal(detail.data.isOwner, true);
+    assert.match(detail.data.inviteCode, /^[0-9A-F]{8}$/);
+    inviteCode = detail.data.inviteCode;
+  });
+
+  test('a list name is required', async () => {
+    const r = await call('POST', '/api/lists', { token: owner.token, body: { name: '   ' } });
+    assert.equal(r.status, 400);
+  });
+
+  test('a friend can join with the invite code and sees the list', async () => {
+    const r = await call('POST', '/api/lists/join', { token: friend.token, body: { code: inviteCode.toLowerCase() } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.id, listId);
+
+    const detail = await call('GET', `/api/lists/${listId}`, { token: friend.token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.isOwner, false);
+    assert.equal(detail.data.members.length, 2);
+  });
+
+  test('joining twice is harmless and bad codes return 404', async () => {
+    assert.equal((await call('POST', '/api/lists/join', { token: friend.token, body: { code: inviteCode } })).status, 200);
+    assert.equal((await call('GET', `/api/lists/${listId}`, { token: friend.token })).data.members.length, 2);
+    assert.equal((await call('POST', '/api/lists/join', { token: friend.token, body: { code: 'NOPE0000' } })).status, 404);
+  });
+
+  test('non-members cannot read or write a list (404, not 403)', async () => {
+    assert.equal((await call('GET', `/api/lists/${listId}`, { token: outsider.token })).status, 404);
+    const r = await call('POST', `/api/lists/${listId}/items`, { token: outsider.token, body: { title: 'Sneaky' } });
+    assert.equal(r.status, 404);
+  });
+
+  test('the lists index only includes lists the user belongs to', async () => {
+    const mine = await call('GET', '/api/lists', { token: outsider.token });
+    assert.deepEqual(mine.data, []);
+    const friends = await call('GET', '/api/lists', { token: friend.token });
+    assert.equal(friends.data[0].name, 'Japan 2027');
+    assert.equal(friends.data[0].isOwner, false);
+  });
+});
+
+describe('items, votes and comments', () => {
+  let owner;
+  let friend;
+  let listId;
+  let itemId;
+
+  before(async () => {
+    owner = await registerUser('Host');
+    friend = await registerUser('Buddy');
+    const created = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Summer fest' } });
+    listId = created.data.id;
+    const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: friend.token, body: { code } });
+  });
+
+  test('adds an item, validating the target date', async () => {
+    const bad = await call('POST', `/api/lists/${listId}/items`, {
+      token: friend.token, body: { title: 'Concert', targetDate: '31/12/2027' },
+    });
+    assert.equal(bad.status, 400);
+
+    const ok = await call('POST', `/api/lists/${listId}/items`, {
+      token: friend.token,
+      body: { title: 'Glastonbury', location: 'UK', category: 'event', targetDate: '2027-06-24', notes: 'Tickets!' },
+    });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.data.category, 'event');
+    assert.equal(ok.data.createdByName, 'Buddy');
+    assert.equal(ok.data.done, false);
+    itemId = ok.data.id;
+  });
+
+  test('unknown categories fall back to "other"', async () => {
+    const r = await call('POST', `/api/lists/${listId}/items`, {
+      token: owner.token, body: { title: 'Mystery', category: 'skydiving' },
+    });
+    assert.equal(r.data.category, 'other');
+  });
+
+  test('marking done sets and clears completedAt', async () => {
+    let r = await call('PATCH', `/api/items/${itemId}`, { token: owner.token, body: { done: true } });
+    assert.equal(r.data.done, true);
+    assert.ok(r.data.completedAt);
+    assert.equal(r.data.title, 'Glastonbury', 'unspecified fields are kept');
+
+    r = await call('PATCH', `/api/items/${itemId}`, { token: owner.token, body: { done: false } });
+    assert.equal(r.data.done, false);
+    assert.equal(r.data.completedAt, null);
+  });
+
+  test('votes toggle on and off', async () => {
+    let r = await call('POST', `/api/items/${itemId}/vote`, { token: owner.token });
+    assert.equal(r.data.votes, 1);
+    assert.equal(r.data.votedByMe, true);
+
+    r = await call('POST', `/api/items/${itemId}/vote`, { token: owner.token });
+    assert.equal(r.data.votes, 0);
+    assert.equal(r.data.votedByMe, false);
+  });
+
+  test('comments are added and returned with the item', async () => {
+    const r = await call('POST', `/api/items/${itemId}/comments`, {
+      token: owner.token, body: { body: 'I am in!' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.data.comments.length, 1);
+    assert.equal(r.data.comments[0].author, 'Host');
+  });
+
+  test('list detail groups comments under their items and orders done items last', async () => {
+    const second = await call('POST', `/api/lists/${listId}/items`, { token: owner.token, body: { title: 'Zzz' } });
+    await call('PATCH', `/api/items/${second.data.id}`, { token: owner.token, body: { done: true } });
+    const detail = await call('GET', `/api/lists/${listId}`, { token: friend.token });
+    const titles = detail.data.items.map((i) => i.title);
+    assert.equal(titles.at(-1), 'Zzz');
+    const glasto = detail.data.items.find((i) => i.id === itemId);
+    assert.equal(glasto.comments.length, 1);
+  });
+
+  test('only the creator or list owner can delete an item', async () => {
+    const third = await registerUser('Guest');
+    const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: third.token, body: { code } });
+
+    const made = await call('POST', `/api/lists/${listId}/items`, { token: friend.token, body: { title: 'Buddy idea' } });
+    const denied = await call('DELETE', `/api/items/${made.data.id}`, { token: third.token });
+    assert.equal(denied.status, 403);
+
+    assert.equal((await call('DELETE', `/api/items/${made.data.id}`, { token: owner.token })).status, 200);
+    assert.equal((await call('DELETE', `/api/items/${made.data.id}`, { token: owner.token })).status, 404);
+  });
+
+  test('only the owner can delete the whole list', async () => {
+    const throwaway = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Temp' } });
+    const code = (await call('GET', `/api/lists/${throwaway.data.id}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: friend.token, body: { code } });
+
+    assert.equal((await call('DELETE', `/api/lists/${throwaway.data.id}`, { token: friend.token })).status, 403);
+    assert.equal((await call('DELETE', `/api/lists/${throwaway.data.id}`, { token: owner.token })).status, 200);
+  });
+});
+
+describe('AI assistant routes', () => {
+  let owner;
+  let listId;
+  let itemId;
+
+  before(async () => {
+    owner = await registerUser('Planner');
+    const created = await call('POST', '/api/lists', {
+      token: owner.token, body: { name: 'Adventure', theme: 'mixed' },
+    });
+    listId = created.data.id;
+    const item = await call('POST', `/api/lists/${listId}/items`, {
+      token: owner.token, body: { title: 'Sunrise at Mount Fuji', location: 'Japan' },
+    });
+    itemId = item.data.id;
+  });
+
+  after(() => { aiMode = 'ok'; });
+
+  test('status reports readiness', async () => {
+    aiMode = 'ok';
+    const r = await call('GET', '/api/ai/status', { token: owner.token });
+    assert.deepEqual(r.data, { online: true, model: 'llama3.2', modelReady: true });
+  });
+
+  test('suggestions are sanitised: blank titles dropped, bad categories replaced', async () => {
+    aiMode = 'ok';
+    const r = await call('POST', `/api/lists/${listId}/ai/suggestions`, {
+      token: owner.token, body: { request: 'cheap weekend trips' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.suggestions.length, 2);
+    assert.equal(r.data.suggestions[0].title, 'Hike the Dolomites');
+    assert.equal(r.data.suggestions[1].category, 'other');
+  });
+
+  test('item tips are normalised', async () => {
+    const r = await call('POST', `/api/items/${itemId}/ai/tips`, { token: owner.token });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.tips, ['Book ahead', 'Bring layers']);
+    assert.equal(r.data.budgetHint, '$50-$120');
+  });
+
+  test('when Ollama is offline the app returns 503 with a helpful message', async () => {
+    aiMode = 'offline';
+    const r = await call('POST', `/api/lists/${listId}/ai/suggestions`, { token: owner.token, body: {} });
+    assert.equal(r.status, 503);
+    assert.match(r.data.error, /offline/);
+
+    const status = await call('GET', '/api/ai/status', { token: owner.token });
+    assert.equal(status.data.online, false);
+    aiMode = 'ok';
+  });
+
+  test('AI routes respect list membership', async () => {
+    const stranger = await registerUser('Stranger');
+    const r = await call('POST', `/api/lists/${listId}/ai/suggestions`, { token: stranger.token, body: {} });
+    assert.equal(r.status, 404);
+  });
+});
+
+describe('Ollama client', () => {
+  let stub;
+  let stubBase;
+  let stubMode = 'ok';
+
+  before(async () => {
+    stub = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        if (req.url === '/api/tags') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ models: [{ name: 'llama3.2:latest' }] }));
+        }
+        if (req.url === '/api/generate') {
+          if (stubMode === 'bad') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ response: 'not json at all' }));
+          }
+          const sent = JSON.parse(raw);
+          assert.equal(sent.stream, false);
+          assert.equal(sent.format, 'json');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ response: JSON.stringify({ ok: true, model: sent.model }) }));
+        }
+        res.writeHead(404);
+        res.end();
+      });
+    });
+    await new Promise((resolve) => stub.listen(0, '127.0.0.1', resolve));
+    stubBase = `http://127.0.0.1:${stub.address().port}`;
+  });
+
+  after(() => new Promise((resolve) => stub.close(resolve)));
+
+  test('generateJson parses the model output', async () => {
+    const client = createOllamaClient({ baseUrl: stubBase, model: 'llama3.2' });
+    const out = await client.generateJson('hello');
+    assert.deepEqual(out, { ok: true, model: 'llama3.2' });
+  });
+
+  test('status treats "llama3.2" and "llama3.2:latest" as the same model', async () => {
+    const client = createOllamaClient({ baseUrl: stubBase, model: 'llama3.2' });
+    assert.deepEqual(await client.status(), { online: true, model: 'llama3.2', modelReady: true });
+    const other = createOllamaClient({ baseUrl: stubBase, model: 'mistral' });
+    assert.equal((await other.status()).modelReady, false);
+  });
+
+  test('unreadable model output raises LlmUnavailable', async () => {
+    stubMode = 'bad';
+    const client = createOllamaClient({ baseUrl: stubBase });
+    await assert.rejects(client.generateJson('x'), LlmUnavailable);
+    stubMode = 'ok';
+  });
+
+  test('an unreachable server reports offline instead of crashing', async () => {
+    const client = createOllamaClient({ baseUrl: 'http://127.0.0.1:1', timeoutMs: 500 });
+    await assert.rejects(client.generateJson('x'), /offline/);
+    assert.equal((await client.status()).online, false);
+  });
+});
+
+describe('trip research', () => {
+  let user;
+  before(async () => { user = await registerUser('Scout'); });
+
+  const trip = {
+    origin: 'jfk', destination: 'LIS', departDate: '2027-05-01', returnDate: '2027-05-05', guests: 2,
+  };
+
+  test('validates airport codes, dates and guests', async () => {
+    let r = await call('POST', '/api/research', { token: user.token, body: { ...trip, origin: 'NEWYORK' } });
+    assert.equal(r.status, 400);
+    r = await call('POST', '/api/research', { token: user.token, body: { ...trip, departDate: '' } });
+    assert.equal(r.status, 400);
+    r = await call('POST', '/api/research', { token: user.token, body: { ...trip, returnDate: '2027-04-30' } });
+    assert.equal(r.status, 400);
+  });
+
+  test('returns flights, hotels, per-source status and an AI summary', async () => {
+    const r = await call('POST', '/api/research', { token: user.token, body: trip });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.query.origin, 'JFK');
+    assert.ok(r.data.flights.length > 0);
+    assert.ok(r.data.hotels.length > 0);
+    assert.equal(r.data.flights[0].mode, 'sample');
+    assert.ok(r.data.sources.every((s) => s.status === 'ok'));
+    assert.deepEqual(r.data.sources.map((s) => s.kind).sort(), ['flights', 'hotels']);
+    assert.match(r.data.analysis.summary, /Sample flights/);
+    assert.ok(r.data.analysis.highlights.every((h) => h.length <= 200));
+    assert.equal(r.data.aiError, null);
+  });
+
+  test('the model receives the search results to summarise', async () => {
+    const prompt = researchPrompts.at(-1);
+    assert.match(prompt, /Use ONLY the data below/);
+    assert.match(prompt, /Northwind Air|Skyline|Blue Meridian|Coastal Jet/);
+  });
+
+  test('repeat searches are served from cache', async () => {
+    const r = await call('POST', '/api/research', { token: user.token, body: trip });
+    assert.ok(r.data.sources.every((s) => s.cached === true));
+  });
+
+  test('results still return when Ollama is offline', async () => {
+    aiMode = 'offline';
+    const r = await call('POST', '/api/research', { token: user.token, body: { ...trip, guests: 3 } });
+    assert.equal(r.status, 200);
+    assert.ok(r.data.flights.length > 0);
+    assert.match(r.data.aiError, /offline/);
+    aiMode = 'ok';
+  });
+
+  test('requires sign-in and reports provider modes', async () => {
+    assert.equal((await call('POST', '/api/research', { body: trip })).status, 401);
+    const r = await call('GET', '/api/travel/providers', { token: user.token });
+    assert.deepEqual(r.data, [{ name: 'sample-data', mode: 'sample', kinds: ['flights', 'hotels'] }]);
+  });
+});
+
+describe('friends, collaboration and photo albums', () => {
+  let ana;
+  let ben;
+  let cy;
+  let listId;
+
+  // 1x1 PNG and a fake "JPEG" that is really text (signature check must reject it)
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const FAKE_JPEG = 'data:image/jpeg;base64,' + Buffer.from('not really a jpeg').toString('base64');
+
+  before(async () => {
+    ana = await registerUser('Ana');
+    ben = await registerUser('Ben');
+    cy = await registerUser('Cy');
+    const created = await call('POST', '/api/lists', { token: ana.token, body: { name: 'Road trip 2027' } });
+    listId = created.data.id;
+  });
+
+  test('friend requests need acceptance and show in the right buckets', async () => {
+    let r = await call('POST', '/api/friends', { token: ana.token, body: { username: ben.username } });
+    assert.equal(r.data.status, 'pending');
+
+    const benView = await call('GET', '/api/friends', { token: ben.token });
+    assert.equal(benView.data.incoming[0].username, ana.username);
+    assert.equal(benView.data.friends.length, 0);
+
+    r = await call('POST', `/api/friends/${ana.id}/accept`, { token: ben.token });
+    assert.equal(r.status, 200, 'Ben can accept Ana by her id');
+  });
+
+  test('both sides see each other as friends after acceptance', async () => {
+    const list = await call('GET', '/api/friends', { token: ana.token });
+    assert.equal(list.data.friends[0].displayName, 'Ben');
+  });
+
+  test('you cannot add yourself or an unknown user', async () => {
+    assert.equal((await call('POST', '/api/friends', { token: ana.token, body: { username: ana.username } })).status, 400);
+    assert.equal((await call('POST', '/api/friends', { token: ana.token, body: { username: 'nobody_here_123' } })).status, 404);
+  });
+
+  test('a profile shows shared lists only to friends', async () => {
+    const benId = (await call('GET', '/api/me', { token: ben.token })).data.id;
+    // Ben is not on Ana's list yet, so nothing is shared
+    let profile = await call('GET', `/api/users/${benId}`, { token: ana.token });
+    assert.equal(profile.data.isFriend, true);
+    assert.equal(profile.data.current.length, 0);
+
+    // Cy is not a friend of anyone, so Ana sees no lists on Cy's profile
+    const cyId = (await call('GET', '/api/me', { token: cy.token })).data.id;
+    profile = await call('GET', `/api/users/${cyId}`, { token: ana.token });
+    assert.equal(profile.data.isFriend, false);
+    assert.deepEqual(profile.data.current, []);
+  });
+
+  test('a friend can be invited into a list, but strangers cannot', async () => {
+    let r = await call('POST', `/api/lists/${listId}/members`, { token: ana.token, body: { username: cy.username } });
+    assert.equal(r.status, 403);
+
+    r = await call('POST', `/api/lists/${listId}/members`, { token: ana.token, body: { username: ben.username } });
+    assert.equal(r.status, 200);
+
+    const detail = await call('GET', `/api/lists/${listId}`, { token: ben.token });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.data.members.length, 2);
+  });
+
+  test('a list member can archive it, moving it to Past on profiles', async () => {
+    let r = await call('PATCH', `/api/lists/${listId}`, { token: ben.token, body: { archived: true } });
+    assert.equal(r.data.archived, true);
+
+    const anaId = (await call('GET', '/api/me', { token: ana.token })).data.id;
+    const profile = await call('GET', `/api/users/${anaId}`, { token: ben.token });
+    assert.equal(profile.data.past[0].name, 'Road trip 2027');
+    assert.equal(profile.data.current.length, 0);
+
+    r = await call('PATCH', `/api/lists/${listId}`, { token: ana.token, body: { archived: false } });
+    assert.equal(r.data.archived, false);
+  });
+
+  test('photos: upload checks type and signature, then members can view', async () => {
+    let r = await call('POST', `/api/lists/${listId}/photos`, { token: ana.token, body: { dataUrl: FAKE_JPEG } });
+    assert.equal(r.status, 400, 'fake jpeg rejected');
+
+    r = await call('POST', `/api/lists/${listId}/photos`, { token: ana.token, body: { dataUrl: 'data:text/plain;base64,AAAA' } });
+    assert.equal(r.status, 400);
+
+    r = await call('POST', `/api/lists/${listId}/photos`, { token: ana.token, body: { dataUrl: PNG, caption: 'Day one' } });
+    assert.equal(r.status, 201);
+    const photoId = r.data.id;
+
+    const album = await call('GET', `/api/lists/${listId}/photos`, { token: ben.token });
+    assert.equal(album.data.length, 1);
+    assert.equal(album.data[0].caption, 'Day one');
+    assert.equal(album.data[0].uploadedByName, 'Ana');
+
+    const file = await fetch(`${base}/api/photos/${photoId}/file`, { headers: { Authorization: `Bearer ${ben.token}` } });
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get('content-type'), 'image/png');
+    assert.equal((await file.arrayBuffer()).byteLength > 0, true);
+  });
+
+  test('photo files are hidden from non-members', async () => {
+    const album = await call('GET', `/api/lists/${listId}/photos`, { token: ana.token });
+    const id = album.data[0].id;
+    const res = await fetch(`${base}/api/photos/${id}/file`, { headers: { Authorization: `Bearer ${cy.token}` } });
+    assert.equal(res.status, 404);
+  });
+
+  test('only the uploader or owner can delete a photo', async () => {
+    const album = await call('GET', `/api/lists/${listId}/photos`, { token: ana.token });
+    const id = album.data[0].id;
+    assert.equal((await call('DELETE', `/api/photos/${id}`, { token: ben.token })).status, 403);
+    assert.equal((await call('DELETE', `/api/photos/${id}`, { token: ana.token })).status, 200);
+    assert.equal((await call('GET', `/api/lists/${listId}/photos`, { token: ana.token })).data.length, 0);
+  });
+});
+
+describe('free member limit (membership is the paid lever)', () => {
+  test('invites and joins past the free limit return 402', async () => {
+    const { createApp: makeApp } = require('../server/app');
+    const small = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [createMockProvider()], freeMemberLimit: 2 });
+    await new Promise((resolve) => small.server.listen(0, '127.0.0.1', resolve));
+    const b = `http://127.0.0.1:${small.server.address().port}`;
+    const req = async (method, path, token, body) => {
+      const res = await fetch(b + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, data: await res.json() };
+    };
+    try {
+      const reg = async (name) => (await req('POST', '/api/auth/register', null, { username: name, password: 'correct horse' })).data;
+      const owner = await reg('limit_owner');
+      const f1 = await reg('limit_f1');
+      const f2 = await reg('limit_f2');
+      const list = (await req('POST', '/api/lists', owner.token, { name: 'Capped' })).data;
+      const code = (await req('GET', `/api/lists/${list.id}`, owner.token)).data.inviteCode;
+
+      await req('POST', '/api/friends', owner.token, { username: f1.user.username });
+      await req('POST', '/api/friends', f1.token, { username: owner.user.username });
+      await req('POST', '/api/friends', owner.token, { username: f2.user.username });
+      await req('POST', '/api/friends', f2.token, { username: owner.user.username });
+
+      // owner + f1 = 2, the limit
+      assert.equal((await req('POST', `/api/lists/${list.id}/members`, owner.token, { username: f1.user.username })).status, 200);
+      const over = await req('POST', `/api/lists/${list.id}/members`, owner.token, { username: f2.user.username });
+      assert.equal(over.status, 402);
+      assert.match(over.data.error, /free limit of 2/);
+
+      const joinOver = await req('POST', '/api/lists/join', f2.token, { code });
+      assert.equal(joinOver.status, 402);
+    } finally {
+      await new Promise((resolve) => small.server.close(resolve));
+      small.db.close();
+    }
+  });
+});
+
+describe('static files', () => {
+  test('serves the single-page app at /', async () => {
+    const res = await fetch(`${base}/`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /text\/html/);
+    assert.match(await res.text(), /<main id="app"/);
+  });
+
+  test('does not serve files outside the public folder', async () => {
+    const res = await fetch(`${base}/..%2Fserver%2Fapp.js`);
+    assert.equal(res.status, 404);
+  });
+
+  test('unknown API routes return JSON 404', async () => {
+    const r = await call('GET', '/api/nope');
+    assert.equal(r.status, 404);
+  });
+});

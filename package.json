@@ -1,0 +1,14 @@
+{
+  "name": "wanderlist",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Collaborative travel and event bucket lists with an Ollama-powered idea assistant",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
