@@ -54,7 +54,7 @@ const fakeOllama = {
 
 const { createMockProvider } = require('../server/travel/mock');
 const { createDemoProvider } = require('../server/travel/demo');
-const { server, db } = createApp({
+const { server, db, photosDir } = createApp({
   dbPath: ':memory:',
   ollama: fakeOllama,
   providers: [createMockProvider()],
@@ -776,87 +776,104 @@ describe('members with contributions', () => {
   });
 });
 
-describe('map and pictures for ideas', () => {
-  // Stand-in for OpenStreetMap and Wikipedia. Counts calls so caching can be checked.
-  const calls = { geo: 0, photo: 0 };
-  const placesFetch = async (url) => {
-    if (url.includes('nominatim.openstreetmap.org')) {
-      calls.geo += 1;
-      if (url.includes('Nowhere')) return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
-      return new Response(JSON.stringify([{ lat: '38.7223', lon: '-9.1393', display_name: 'Lisbon, Portugal' }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.includes('en.wikipedia.org')) {
-      calls.photo += 1;
-      const body = { query: { pages: { 1: { title: 'Lisbon', fullurl: 'https://en.wikipedia.org/wiki/Lisbon', thumbnail: { source: 'https://upload.example/lisbon.jpg' } } } } };
-      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return new Response('nope', { status: 500 });
+describe('pictures for ideas', () => {
+  // Stand-in for Wikipedia. Counts calls so caching can be checked.
+  let pictureCalls = 0;
+  const picturesFetch = async (url) => {
+    if (!url.includes('en.wikipedia.org')) return new Response('nope', { status: 500 });
+    pictureCalls += 1;
+    const title = url.includes('Lisbon') ? 'Lisbon' : null;
+    const body = title
+      ? { query: { pages: { 1: { title, fullurl: 'https://en.wikipedia.org/wiki/Lisbon', thumbnail: { source: 'https://upload.example/lisbon.jpg' } } } } }
+      : { query: {} };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
+  let app;
+  let base;
   let user;
   let listId;
+  const auth = () => ({ Authorization: `Bearer ${user.token}` });
+
   before(async () => {
     const { createApp: makeApp } = require('../server/app');
-    global.__placesApp = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [], placesFetch, placesGapMs: 0 });
-    await new Promise((resolve) => global.__placesApp.server.listen(0, '127.0.0.1', resolve));
-    global.__placesBase = `http://127.0.0.1:${global.__placesApp.server.address().port}`;
-    const reg = await fetch(`${global.__placesBase}/api/auth/register`, {
+    app = makeApp({ dbPath: ':memory:', ollama: fakeOllama, providers: [], picturesFetch, picturesGapMs: 0 });
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${app.server.address().port}`;
+    user = await (await fetch(`${base}/api/auth/register`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'mapper', password: 'correct horse' }),
-    });
-    user = await reg.json();
-    const created = await fetch(`${global.__placesBase}/api/lists`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
-      body: JSON.stringify({ name: 'Map test' }),
-    });
-    listId = (await created.json()).id;
+      body: JSON.stringify({ username: 'picture_fan', password: 'correct horse' }),
+    })).json();
+    listId = (await (await fetch(`${base}/api/lists`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() },
+      body: JSON.stringify({ name: 'Picture test' }),
+    })).json()).id;
     for (const body of [
       { title: 'Tram ride', location: 'Lisbon' },
-      { title: 'Stay somewhere', location: 'Nowhere' },
+      { title: 'Somewhere unknown', location: 'Nowhere at all' },
       { title: 'Just an idea' },
     ]) {
-      await fetch(`${global.__placesBase}/api/lists/${listId}/items`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
-        body: JSON.stringify(body),
+      await fetch(`${base}/api/lists/${listId}/items`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...auth() }, body: JSON.stringify(body),
       });
     }
   });
   after(async () => {
-    await new Promise((resolve) => global.__placesApp.server.close(resolve));
-    global.__placesApp.db.close();
+    await new Promise((resolve) => app.server.close(resolve));
+    app.db.close();
   });
 
-  test('ideas with a findable place get coordinates and a picture', async () => {
-    const r = await (await fetch(`${global.__placesBase}/api/lists/${listId}/places`, {
-      headers: { Authorization: `Bearer ${user.token}` },
-    })).json();
-    assert.equal(r.places.length, 1);
-    assert.equal(r.places[0].title, 'Tram ride');
-    assert.equal(r.places[0].lat, 38.7223);
-    assert.equal(r.places[0].photo, 'https://upload.example/lisbon.jpg');
+  test('ideas whose place has a Wikipedia picture get it', async () => {
+    const r = await (await fetch(`${base}/api/lists/${listId}/pictures`, { headers: auth() })).json();
+    assert.deepEqual(r.pictures.map((p) => p.title), ['Tram ride']);
+    assert.equal(r.pictures[0].url, 'https://upload.example/lisbon.jpg');
   });
 
-  test('ideas that cannot be placed are listed with a reason', async () => {
-    const r = await (await fetch(`${global.__placesBase}/api/lists/${listId}/places`, {
-      headers: { Authorization: `Bearer ${user.token}` },
-    })).json();
-    const reasons = Object.fromEntries(r.missing.map((m) => [m.title, m.reason]));
-    assert.match(reasons['Stay somewhere'], /Could not find "Nowhere"/);
-    assert.equal(reasons['Just an idea'], 'No location added');
+  test('ideas without a picture are simply left out', async () => {
+    const r = await (await fetch(`${base}/api/lists/${listId}/pictures`, { headers: auth() })).json();
+    assert.equal(r.pictures.some((p) => p.title === 'Just an idea'), false);
+    assert.equal(r.pictures.some((p) => p.title === 'Somewhere unknown'), false);
   });
 
-  test('repeat lookups come from the cache, not the outside services', async () => {
-    const before = { ...calls };
-    await fetch(`${global.__placesBase}/api/lists/${listId}/places`, { headers: { Authorization: `Bearer ${user.token}` } });
-    assert.deepEqual(calls, before);
+  test('repeat lookups come from the cache, not Wikipedia', async () => {
+    const before = pictureCalls;
+    await fetch(`${base}/api/lists/${listId}/pictures`, { headers: auth() });
+    assert.equal(pictureCalls, before);
   });
 
-  test('places are private to members of the list', async () => {
-    const stranger = await (await fetch(`${global.__placesBase}/api/auth/register`, {
+  test('pictures are private to members of the list', async () => {
+    const stranger = await (await fetch(`${base}/api/auth/register`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'nosy_one', password: 'correct horse' }),
+      body: JSON.stringify({ username: 'nosy_pictures', password: 'correct horse' }),
     })).json();
-    const r = await fetch(`${global.__placesBase}/api/lists/${listId}/places`, { headers: { Authorization: `Bearer ${stranger.token}` } });
+    const r = await fetch(`${base}/api/lists/${listId}/pictures`, { headers: { Authorization: `Bearer ${stranger.token}` } });
     assert.equal(r.status, 404);
+  });
+});
+
+describe('sign-in protection and clean-up', () => {
+  test('repeated wrong passwords are blocked for a while, then a correct one is refused too', async () => {
+    const { username: name } = await registerUser('Lockme');
+    for (let i = 0; i < 8; i += 1) {
+      const r = await call('POST', '/api/auth/login', { body: { username: name, password: 'wrong guess' } });
+      assert.equal(r.status, 401);
+    }
+    const blocked = await call('POST', '/api/auth/login', { body: { username: name, password: 'correct horse' } });
+    assert.equal(blocked.status, 429);
+  });
+
+  test('deleting a list removes its photo files from disk', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const owner = await registerUser('Cleaner');
+    const created = await call('POST', '/api/lists', { token: owner.token, body: { name: 'Doomed' } });
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const up = await call('POST', `/api/lists/${created.data.id}/photos`, { token: owner.token, body: { dataUrl: PNG } });
+    assert.equal(up.status, 201);
+    const row = db.prepare('SELECT stored_name AS n FROM photos WHERE id = ?').get(up.data.id);
+    const file = path.join(photosDir, row.n);
+    assert.equal(fs.existsSync(file), true);
+    await call('DELETE', `/api/lists/${created.data.id}`, { token: owner.token });
+    assert.equal(fs.existsSync(file), false);
   });
 });
 

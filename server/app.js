@@ -9,7 +9,7 @@ const { openDb } = require('./db');
 const { createOllamaClient, LlmUnavailable } = require('./ollama');
 const ai = require('./ai');
 const { createTravelService, providersFromEnv } = require('./travel');
-const { createPlacesService } = require('./places');
+const { createPictureService } = require('./pictures');
 const {
   THEMES, HttpError, clean, requireText, parseTargetDate, categoryOf, parseTripQuery,
 } = require('./util');
@@ -114,7 +114,7 @@ const ITEM_SELECT = `
 function createApp({
   dbPath = ':memory:', ollama = createOllamaClient(), providers, uploadsDir,
   freeMemberLimit = Number(process.env.FREE_MEMBER_LIMIT || 5),
-  placesFetch, placesGapMs,
+  picturesFetch, picturesGapMs,
   // Demo only: signs in a shared local account with no password. Off in production.
   autoSignIn = process.env.AUTO_SIGN_IN !== '0' && process.env.NODE_ENV !== 'production',
 } = {}) {
@@ -123,8 +123,11 @@ function createApp({
     ? fs.mkdtempSync(path.join(os.tmpdir(), 'bucketquest-photos-'))
     : path.join(path.dirname(dbPath), 'uploads'));
   fs.mkdirSync(photosDir, { recursive: true });
+  // Clear out expired sessions and cached lookups so the database does not grow without limit.
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  db.prepare('DELETE FROM search_cache WHERE expires_at < ?').run(Date.now());
   const travel = createTravelService({ db, providers: providers || providersFromEnv(undefined, { ollama }) });
-  const places = createPlacesService({ db, fetchImpl: placesFetch, minGapMs: placesGapMs });
+  const pictures = createPictureService({ db, fetchImpl: picturesFetch, minGapMs: picturesGapMs });
   const all = (sql, ...params) => db.prepare(sql).all(...params);
   const get = (sql, ...params) => db.prepare(sql).get(...params);
   const run = (sql, ...params) => db.prepare(sql).run(...params);
@@ -281,16 +284,31 @@ function createApp({
     });
   }, { auth: false });
 
+  const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+  const LOGIN_MAX_FAILURES = 8;
+  const loginFailures = new Map(); // username -> { count, since }
+
   add('POST', '/api/auth/login', async ({ body }) => {
     const username = clean(body.username, 30).toLowerCase();
     const password = typeof body.password === 'string' ? body.password : '';
+    const recent = loginFailures.get(username);
+    if (recent && Date.now() - recent.since < LOGIN_WINDOW_MS && recent.count >= LOGIN_MAX_FAILURES) {
+      throw new HttpError(429, 'Too many failed sign-in attempts. Wait 15 minutes and try again.');
+    }
     const user = get(
       'SELECT id, username, display_name AS displayName, password_hash AS passwordHash FROM users WHERE username = ?',
       username,
     );
     if (!user || !verifyPassword(password, user.passwordHash)) {
+      const entry = loginFailures.get(username);
+      if (!entry || Date.now() - entry.since >= LOGIN_WINDOW_MS) {
+        loginFailures.set(username, { count: 1, since: Date.now() });
+      } else {
+        entry.count += 1;
+      }
       throw new HttpError(401, 'Invalid username or password');
     }
+    loginFailures.delete(username);
     return {
       token: createSession(user.id),
       user: { id: user.id, username: user.username, displayName: user.displayName },
@@ -397,6 +415,9 @@ function createApp({
   add('DELETE', '/api/lists/:id', async ({ params, user }) => {
     const list = requireMember(user.id, params.id);
     if (list.ownerId !== user.id) throw new HttpError(403, 'Only the list owner can delete it');
+    for (const { storedName } of all('SELECT stored_name AS storedName FROM photos WHERE list_id = ?', list.id)) {
+      fs.rmSync(path.join(photosDir, storedName), { force: true });
+    }
     run('DELETE FROM lists WHERE id = ?', list.id);
     return { ok: true };
   });
@@ -480,12 +501,12 @@ function createApp({
     return ai.parseTips(raw);
   });
 
-  // ----- map and pictures for a list's ideas -----
+  // ----- pictures for a list's ideas -----
 
-  add('GET', '/api/lists/:id/places', async ({ params, user }) => {
+  add('GET', '/api/lists/:id/pictures', async ({ params, user }) => {
     requireMember(user.id, params.id);
     const items = all('SELECT id, title, location FROM items WHERE list_id = ? ORDER BY id', params.id);
-    return places.forItems(items);
+    return pictures.forItems(items);
   });
 
   // ----- travel research (sample or live providers, summarised by Ollama) -----
@@ -590,11 +611,6 @@ function createApp({
       current: lists.filter((l) => !l.archived),
       past: lists.filter((l) => l.archived),
     };
-  });
-
-  add('GET', '/api/users', async ({ user }) => {
-    const q = clean(new URL('http://x/?').searchParams.get('q') || '', 30);
-    return { q, users: [] };
   });
 
   // ----- collaboration on a list -----
@@ -731,7 +747,7 @@ function createApp({
   const server = http.createServer((req, res) => {
     handle(req, res);
   });
-  return { server, db };
+  return { server, db, photosDir };
 }
 
 module.exports = { createApp };

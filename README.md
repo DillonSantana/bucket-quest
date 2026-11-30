@@ -55,18 +55,22 @@ It is safe to run again. It adds three friends, the demo account's lists and som
 npm test
 ```
 
-29 tests cover auth, membership rules, item permissions, votes and comments, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
+57 tests cover auth and sign-in throttling, membership rules, item permissions, votes and comments, the friends and member features, photo albums, travel data, demo seeding, AI failure handling, and the Ollama client. The Ollama client tests use a local stub, so Ollama does not need to be running.
 
 ## Project layout
 
 ```
 server/
-  index.js    entry point
-  app.js      HTTP routes and business rules
-  db.js       SQLite schema
-  ollama.js   Ollama HTTP client
-  ai.js       prompts and output validation
-  util.js     shared validation helpers
+  index.js     entry point
+  app.js       HTTP routes and business rules
+  db.js        SQLite schema and clean-up at start
+  ollama.js    Ollama HTTP client
+  ai.js        prompts and output validation
+  pictures.js  Wikipedia pictures for ideas, cached
+  travel/      flight and hotel data (demo or live providers)
+  util.js      shared validation helpers
+scripts/
+  seed-demo.js demo friends and lists
 public/       single-page front end (HTML, CSS, vanilla JS)
 test/         node:test suite
 docs/         design and presentation plan
@@ -74,6 +78,6 @@ docs/         design and presentation plan
 
 ## Known limitations (MVP)
 
-- No login rate limiting, password reset, or email verification.
+- Sign-in is throttled per username (8 failed attempts, then a 15-minute wait). It is not throttled per network address, and there is no password reset or email verification.
 - Session tokens live in `localStorage`. Use httpOnly cookies and HTTPS before real deployment.
 - Updates happen on refresh or after your own actions; there is no live sync yet.

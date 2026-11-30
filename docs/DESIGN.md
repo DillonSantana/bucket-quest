@@ -32,7 +32,7 @@ Group trips and event plans die in group chats. Ideas get buried, nobody knows w
 | Ideas | Add (title, place, category, target date, notes); edit via API; mark done or undone; delete (creator or owner) |
 | Collaboration | Votes (toggle 👍); comments per idea; progress bar; filter All / To do / Done |
 | AI assistant | Health pill (ready / model missing / offline); "Get ideas" returns 5 suggestions with one-click add; "Tips" per idea (summary, tips, best time, budget hint) |
-| Quality | 29 automated tests (API, permissions, AI failure paths, Ollama client); responsive layout; light and dark theme |
+| Quality | 57 automated tests (API, permissions, sign-in throttling, AI failure paths, Ollama client, demo seeding); responsive layout; light and dark theme |
 
 ### 3.2 Post-MVP backlog (prioritised)
 
@@ -44,7 +44,7 @@ Group trips and event plans die in group chats. Ideas get buried, nobody knows w
 6. **Photo memories** attached to completed items.
 7. **Event RSVPs:** "I'm in / maybe / out" per member.
 8. **Notifications** (email or push) for new ideas and comments.
-9. **Account hardening:** login rate limiting, email verification, password reset, OAuth.
+9. **Account hardening:** sign-in throttling per network address, email verification, password reset, OAuth.
 10. **Mobile app** (React Native or PWA install).
 
 ### 3.3 Out of scope for the MVP
@@ -168,7 +168,7 @@ ollama pull llama3.2    # once
 - Authorisation: every list and idea route checks membership server-side. The frontend hides buttons, but the server is the real gate.
 - Input: length caps on every field, JSON-only bodies capped at 100 KB, strict date format, text escaped in the UI.
 - Static files: path traversal blocked and covered by a test.
-- Known gaps (documented, not hidden): no login rate limiting, tokens stored in `localStorage` (acceptable for an MVP, move to httpOnly cookies later), and no HTTPS in the dev server. Put it behind a reverse proxy with TLS for any real use.
+- Known gaps (documented, not hidden): sign-in is throttled per username only, tokens stored in `localStorage` (acceptable for an MVP, move to httpOnly cookies later), and no HTTPS in the dev server. Put it behind a reverse proxy with TLS for any real use.
 
 ## 11. Mapping to the final presentation guidelines
 

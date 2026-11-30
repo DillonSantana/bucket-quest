@@ -585,11 +585,7 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .contrib b { color: var(--ink); font-variant-numeric: tabular-nums; }
 
-/* Map and idea pictures */
-.idea-map { height: 320px; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; background: var(--fog); }
-.map-fallback { margin: 0; padding: 14px 18px; color: var(--ink-2); }
-.map-fallback li { padding: 4px 0; }
-.pin-photo { display: block; width: 180px; max-width: 100%; border-radius: 6px; margin-top: 6px; }
+/* Idea pictures */
 .item:has(> .thumb:not([hidden])) { grid-template-columns: auto 1fr 88px; }
 .thumb { width: 88px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
 .thumb[hidden] { display: none; }

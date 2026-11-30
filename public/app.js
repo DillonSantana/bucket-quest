@@ -85,7 +85,7 @@
 
   // ---------- flight loader: shown while the model is thinking ----------
 
-  const LOADER_LINES = ['Checking the map', 'Asking the local model', 'Packing a few good ideas', 'Almost landed'];
+  const LOADER_LINES = ['Checking the options', 'Asking the local model', 'Packing a few good ideas', 'Almost landed'];
   let loaderTimer = null;
 
   function flightLoader(text = LOADER_LINES[0], compact = false) {
@@ -132,58 +132,20 @@
     document.querySelectorAll('.flight-loader').forEach((el) => el.remove());
   }
 
-  // ---------- map and idea pictures ----------
+  // ---------- idea pictures ----------
 
-  let mapInstance = null;
-
-  async function loadPlaces(listId) {
-    const mapEl = document.getElementById('idea-map');
-    const status = document.getElementById('map-status');
-    if (!mapEl) return;
+  // Pictures come after the list has rendered, so the page never waits for them.
+  async function loadPictures(listId) {
     let data;
     try {
-      data = await api('GET', `/api/lists/${listId}/places`);
-    } catch (err) {
-      if (status) status.textContent = err.message;
-      return;
+      data = await api('GET', `/api/lists/${listId}/pictures`);
+    } catch {
+      return; // pictures are optional: the ideas still show without them
     }
-
-    for (const p of data.places) {
-      if (!p.photo) continue;
+    for (const p of data.pictures) {
       const img = document.querySelector(`img[data-thumb-for="${p.itemId}"]`);
-      if (img) { img.src = p.photo; img.alt = p.title; img.hidden = false; }
+      if (img) { img.src = p.url; img.alt = p.title; img.hidden = false; }
     }
-
-    const notes = data.missing.map((m) => `${m.title} (${m.reason})`);
-    const summary = `${data.places.length} idea${data.places.length === 1 ? '' : 's'} on the map`
-      + (notes.length ? `. Not shown: ${notes.join('; ')}.` : '.');
-    if (status) status.textContent = summary;
-
-    if (!window.L) {
-      mapEl.innerHTML = data.places.length
-        ? `<ul class="map-fallback">${data.places.map((p) => `<li><b>${esc(p.title)}</b> · ${esc(p.name)}</li>`).join('')}</ul>`
-        : '<p class="muted">The map could not load. Check your connection and refresh.</p>';
-      return;
-    }
-
-    if (mapInstance) { mapInstance.remove(); mapInstance = null; }
-    mapInstance = L.map(mapEl, { scrollWheelZoom: false }).setView([20, 0], 2);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(mapInstance);
-
-    const bounds = [];
-    for (const p of data.places) {
-      const picture = p.photo ? `<img class="pin-photo" src="${esc(p.photo)}" alt="${esc(p.title)}">` : '';
-      const source = p.photoPage ? `<a href="${esc(p.photoPage)}" target="_blank" rel="noopener">Picture from Wikipedia</a>` : '';
-      L.marker([p.lat, p.lon]).addTo(mapInstance).bindPopup(
-        `<b>${esc(p.title)}</b><br><span>${esc(p.location)}</span>${picture}${source ? `<br>${source}` : ''}`,
-      );
-      bounds.push([p.lat, p.lon]);
-    }
-    if (bounds.length === 1) mapInstance.setView(bounds[0], 11);
-    else if (bounds.length > 1) mapInstance.fitBounds(bounds, { padding: [32, 32] });
   }
 
   // ---------- layout helpers ----------
@@ -490,10 +452,6 @@
             ${aiPill(ai)}
           </div>
         </div>`, { tone: 'panel-overview' })}
-
-      ${panel('Map', 'Where your ideas are. Tap a pin to see its picture.', `
-        <div id="idea-map" class="idea-map" role="region" aria-label="Map of ideas"></div>
-        <p id="map-status" class="muted small">Finding places</p>`, { id: 'map-panel' })}
 
       <div class="action-bar">
         <div class="row">
@@ -910,7 +868,7 @@
         if (state.lastListId !== detail[1]) { state.filter = 'all'; state.aiResults = []; state.aiOpen = false; }
         state.lastListId = detail[1];
         await renderList(Number(detail[1]));
-        loadPlaces(Number(detail[1]));
+        loadPictures(Number(detail[1]));
         return loadPhotoImages(app);
       }
       if (tab === 'travel') return await renderTravel();
