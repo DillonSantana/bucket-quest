@@ -593,3 +593,14 @@ textarea { min-height: 80px; resize: vertical; }
   .item:has(> .thumb:not([hidden])) { grid-template-columns: auto 1fr; }
   .thumb { grid-column: 2; width: 100%; height: 150px; }
 }
+
+/* Editing and small actions */
+.item.editing { grid-template-columns: 1fr; }
+.item.editing > span { display: none; }
+.link-btn {
+  font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  background: none; border: 0; padding: 0 0 0 8px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px;
+}
+.link-btn.danger { color: var(--red); }
+.category-filters { margin-top: 8px; }
+.category-filters .btn { font-size: 0.8rem; }

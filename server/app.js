@@ -220,7 +220,7 @@ function createApp({
     const row = get(`${ITEM_SELECT} WHERE i.id = ?`, userId, itemId);
     if (!row) throw new HttpError(404, 'Item not found');
     const comments = all(
-      `SELECT c.id, c.body, c.created_at AS createdAt, u.display_name AS author
+      `SELECT c.id, c.body, c.created_at AS createdAt, c.user_id AS userId, u.display_name AS author
        FROM comments c JOIN users u ON u.id = c.user_id WHERE c.item_id = ? ORDER BY c.id`,
       itemId,
     );
@@ -233,7 +233,7 @@ function createApp({
       userId, listId,
     );
     const comments = all(
-      `SELECT c.id, c.item_id AS itemId, c.body, c.created_at AS createdAt, u.display_name AS author
+      `SELECT c.id, c.item_id AS itemId, c.body, c.created_at AS createdAt, c.user_id AS userId, u.display_name AS author
        FROM comments c
        JOIN users u ON u.id = c.user_id
        JOIN items i ON i.id = c.item_id
@@ -243,7 +243,7 @@ function createApp({
     const byItem = new Map();
     for (const c of comments) {
       if (!byItem.has(c.itemId)) byItem.set(c.itemId, []);
-      byItem.get(c.itemId).push({ id: c.id, body: c.body, createdAt: c.createdAt, author: c.author });
+      byItem.get(c.itemId).push({ id: c.id, body: c.body, createdAt: c.createdAt, author: c.author, userId: c.userId });
     }
     return rows.map((r) => shapeItem(r, byItem.get(r.id) || []));
   }
@@ -658,6 +658,34 @@ function createApp({
        WHERE p.list_id = ? ORDER BY p.id DESC`,
       params.id,
     ).map((p) => ({ ...p, url: `/api/photos/${p.id}/file` }));
+  });
+
+  // Leave a list (use "me") or, as the owner, remove someone from it. The owner cannot leave.
+  add('DELETE', '/api/lists/:id/members/:userId', async ({ params, user }) => {
+    const list = requireMember(user.id, params.id);
+    const target = params.userId === 'me' ? user.id : Number(params.userId);
+    if (!Number.isInteger(target)) throw new HttpError(400, 'Choose a member to remove');
+    if (target !== user.id && list.ownerId !== user.id) {
+      throw new HttpError(403, 'Only the list owner can remove other people');
+    }
+    if (target === list.ownerId) throw new HttpError(400, 'The owner cannot leave. Delete the list instead.');
+    run('DELETE FROM list_members WHERE list_id = ? AND user_id = ?', list.id, target);
+    return { ok: true };
+  });
+
+  // Delete a comment: its author, or the list owner, can remove it.
+  add('DELETE', '/api/comments/:id', async ({ params, user }) => {
+    const comment = get(
+      `SELECT c.id, c.user_id AS userId, i.list_id AS listId FROM comments c JOIN items i ON i.id = c.item_id WHERE c.id = ?`,
+      params.id,
+    );
+    if (!comment) throw new HttpError(404, 'Comment not found');
+    const list = requireMember(user.id, comment.listId);
+    if (comment.userId !== user.id && list.ownerId !== user.id) {
+      throw new HttpError(403, 'Only the author or the list owner can delete this comment');
+    }
+    run('DELETE FROM comments WHERE id = ?', comment.id);
+    return { ok: true };
   });
 
   add('POST', '/api/lists/:id/photos', async ({ params, body, user }) => {

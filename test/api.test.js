@@ -877,6 +877,43 @@ describe('sign-in protection and clean-up', () => {
   });
 });
 
+describe('leaving, removing and deleting', () => {
+  let owner, member, outsider, listId, commentId;
+  before(async () => {
+    owner = await registerUser('Ownerx');
+    member = await registerUser('Memberx');
+    outsider = await registerUser('Outsiderx');
+    listId = (await call('POST', '/api/lists', { token: owner.token, body: { name: 'Leave test' } })).data.id;
+    const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: member.token, body: { code } });
+    const item = (await call('POST', `/api/lists/${listId}/items`, { token: owner.token, body: { title: 'Talk' } })).data;
+    commentId = (await call('POST', `/api/items/${item.id}/comments`, { token: member.token, body: { body: 'Hi' } })).data.comments[0].id;
+  });
+
+  test('a member can leave, but the owner cannot', async () => {
+    assert.equal((await call('DELETE', `/api/lists/${listId}/members/me`, { token: owner.token })).status, 400);
+    assert.equal((await call('DELETE', `/api/lists/${listId}/members/me`, { token: member.token })).status, 200);
+    assert.equal((await call('GET', `/api/lists/${listId}`, { token: member.token })).status, 404);
+  });
+
+  test('only the owner can remove someone else', async () => {
+    const code = (await call('GET', `/api/lists/${listId}`, { token: owner.token })).data.inviteCode;
+    await call('POST', '/api/lists/join', { token: member.token, body: { code } });
+    const memberId = (await call('GET', '/api/me', { token: member.token })).data.id;
+    assert.equal((await call('DELETE', `/api/lists/${listId}/members/${memberId}`, { token: outsider.token })).status, 404);
+    const ownerId = (await call('GET', '/api/me', { token: owner.token })).data.id;
+    assert.equal((await call('DELETE', `/api/lists/${listId}/members/${ownerId}`, { token: member.token })).status, 403);
+    assert.equal((await call('DELETE', `/api/lists/${listId}/members/${memberId}`, { token: owner.token })).status, 200);
+  });
+
+  test('comments can be deleted by their author or the owner, not by others', async () => {
+    assert.equal((await call('DELETE', `/api/comments/${commentId}`, { token: outsider.token })).status, 404);
+    const stranger = await registerUser('Passerby');
+    assert.equal((await call('DELETE', `/api/comments/${commentId}`, { token: stranger.token })).status, 404);
+    assert.equal((await call('DELETE', `/api/comments/${commentId}`, { token: owner.token })).status, 200);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

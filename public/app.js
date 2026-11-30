@@ -18,6 +18,8 @@
     aiResults: [],
     aiRequest: '',
     eventIdeas: [],
+    category: 'all',
+    editingItemId: null,
     pickedListId: null,
   };
 
@@ -330,9 +332,44 @@
     return `<span class="ai-pill ok">AI assistant ready · ${esc(ai.model)}</span>`;
   }
 
+  function editForm(item) {
+    return `
+      <form id="edit-item-form" class="form-grid" data-id="${item.id}">
+        <label class="wide">Idea
+          <input name="title" required maxlength="120" value="${esc(item.title)}">
+        </label>
+        <label>Where
+          <input name="location" maxlength="120" value="${esc(item.location)}">
+        </label>
+        <label>Category
+          <select name="category">
+            ${Object.entries(CATEGORY_LABELS).map(([k, v]) => `<option value="${k}" ${k === item.category ? 'selected' : ''}>${v}</option>`).join('')}
+          </select>
+        </label>
+        <label>Target date
+          <input name="targetDate" type="date" value="${esc(item.targetDate || '')}">
+        </label>
+        <label class="wide">Notes
+          <textarea name="notes" maxlength="1000">${esc(item.notes)}</textarea>
+        </label>
+        <div class="wide row">
+          <button class="btn primary" type="submit">Save changes</button>
+          <button class="btn ghost" type="button" data-act="cancel-edit">Cancel</button>
+        </div>
+      </form>`;
+  }
+
   function itemCard(item, list, me) {
     const canDelete = item.createdBy === me.id || list.isOwner;
+    const canEdit = item.createdBy === me.id || list.isOwner;
     const commentsOpen = state.openItems.has(item.id);
+    if (state.editingItemId === item.id) {
+      return `
+      <li class="item editing" data-id="${item.id}" data-done="${item.done ? 1 : 0}">
+        <span></span>
+        <div class="item-body">${editForm(item)}</div>
+      </li>`;
+    }
     return `
       <li class="item ${item.done ? 'done' : ''}" data-id="${item.id}" data-done="${item.done ? 1 : 0}">
         <button class="check" type="button" data-act="toggle-done"
@@ -352,6 +389,7 @@
             <button class="btn small ghost" type="button" data-act="toggle-comments">
               💬 ${item.comments.length}</button>
             <button class="btn small ghost" type="button" data-act="tips">✨ Tips</button>
+            ${canEdit ? '<button class="btn small ghost" type="button" data-act="edit-item">Edit</button>' : ''}
             ${canDelete ? '<button class="btn small ghost danger" type="button" data-act="delete-item">Delete</button>' : ''}
           </div>
           <div class="tips-slot"></div>
@@ -365,7 +403,11 @@
     return `
       <div class="comments">
         ${item.comments.length
-          ? item.comments.map((c) => `<p class="comment"><b>${esc(c.author)}:</b> ${esc(c.body)}</p>`).join('')
+          ? item.comments.map((c) => `
+              <p class="comment">
+                <b>${esc(c.author)}:</b> ${esc(c.body)}
+                ${c.userId === state.user.id || state.lastIsOwner ? `<button class="link-btn danger" type="button" data-act="delete-comment" data-id="${c.id}">Delete</button>` : ''}
+              </p>`).join('')
           : '<p class="muted small">No comments yet. Say why you want to go.</p>'}
         <form class="comment-form" data-form="comment" data-id="${item.id}">
           <input name="body" maxlength="500" placeholder="Add a comment" required aria-label="Comment">
@@ -415,8 +457,13 @@
     const doneCount = list.items.filter((i) => i.done).length;
     const pct = total ? Math.round((doneCount / total) * 100) : 0;
     const shown = list.items.filter((i) => (
-      state.filter === 'all' ? true : state.filter === 'done' ? i.done : !i.done
+      (state.filter === 'all' ? true : state.filter === 'done' ? i.done : !i.done)
+      && (state.category === 'all' || i.category === state.category)
     ));
+    state.lastIsOwner = list.isOwner;
+    const categoryChip = (key, label) => `
+      <button class="btn small ${state.category === key ? 'active' : ''}" type="button"
+              data-act="category-filter" data-category="${key}">${label}</button>`;
     const filterBtn = (key, label) => `
       <button class="btn small ${state.filter === key ? 'active' : ''}" type="button"
               data-act="filter" data-filter="${key}">${label}</button>`;
@@ -510,6 +557,8 @@
                 <span><b>${m.votes}</b> vote${m.votes === 1 ? '' : 's'}</span>
                 <span><b>${m.comments}</b> comment${m.comments === 1 ? '' : 's'}</span>
               </span>
+              ${m.isMe && !m.isOwner ? '<button class="btn small ghost danger" type="button" data-act="leave-list">Leave list</button>' : ''}
+              ${list.isOwner && !m.isOwner && !m.isMe ? `<button class="btn small ghost danger" type="button" data-act="remove-member" data-id="${m.id}">Remove</button>` : ''}
             </li>`).join('')}
         </ul>`)}
 
@@ -542,6 +591,9 @@
       ${panel(`Ideas (${shown.length})`, '', `
         <div class="filters">
           ${filterBtn('all', 'All')}${filterBtn('todo', 'To do')}${filterBtn('done', 'Done')}
+        </div>
+        <div class="filters category-filters">
+          ${categoryChip('all', 'Any type')}${Object.entries(CATEGORY_LABELS).map(([k, v]) => categoryChip(k, v)).join('')}
         </div>
         ${shown.length
           ? `<ul class="items">${shown.map((i) => itemCard(i, list, state.user)).join('')}</ul>`
@@ -793,6 +845,7 @@
     app.innerHTML = `
       <a href="#/friends" class="back">← Friends</a>
       ${pageHead(p.displayName, `@${p.username}`)}
+      ${p.isFriend && !p.isMe ? `<p><button class="btn small ghost danger" type="button" data-act="remove-friend" data-id="${p.id}">Remove friend</button></p>` : ''}
       ${p.isFriend
         ? `${panel('Current bucket lists', '', `<div class="ios-group">${lists_(p.current)}</div>`)}
            ${panel('Past bucket lists', '', `<div class="ios-group">${lists_(p.past)}</div>`)}`
@@ -865,7 +918,7 @@
     }
     try {
       if (detail) {
-        if (state.lastListId !== detail[1]) { state.filter = 'all'; state.aiResults = []; state.aiOpen = false; }
+        if (state.lastListId !== detail[1]) { state.filter = 'all'; state.category = 'all'; state.editingItemId = null; state.aiResults = []; state.aiOpen = false; }
         state.lastListId = detail[1];
         await renderList(Number(detail[1]));
         loadPictures(Number(detail[1]));
@@ -1017,6 +1070,35 @@
           if (window.Sfx) Sfx.toggle();
           renderSession();
           return;
+        case 'edit-item':
+          state.editingItemId = itemId;
+          return route();
+        case 'cancel-edit':
+          state.editingItemId = null;
+          return route();
+        case 'category-filter':
+          state.category = btn.dataset.category;
+          return route();
+        case 'delete-comment':
+          if (!confirm('Delete this comment?')) return;
+          await api('DELETE', `/api/comments/${btn.dataset.id}`);
+          toast('Comment deleted');
+          return route();
+        case 'leave-list':
+          if (!confirm('Leave this list? You can only rejoin with its invite code.')) return;
+          await api('DELETE', `/api/lists/${listId}/members/me`);
+          toast('You left the list');
+          return go('#/lists');
+        case 'remove-member':
+          if (!confirm('Remove this person from the list?')) return;
+          await api('DELETE', `/api/lists/${listId}/members/${btn.dataset.id}`);
+          toast('Member removed');
+          return route();
+        case 'remove-friend':
+          if (!confirm('Remove this friend? Lists you share stay as they are.')) return;
+          await api('DELETE', `/api/friends/${btn.dataset.id}`);
+          toast('Friend removed');
+          return go('#/friends');
         case 'sign-out':
           return signOut();
         case 'accept-friend':
@@ -1073,6 +1155,15 @@
         const result = await api('POST', '/api/lists/join', { code: data.code });
         toast('You joined the list');
         return go(`#/lists/${result.id}`);
+      }
+      if (form.id === 'edit-item-form') {
+        await api('PATCH', `/api/items/${form.dataset.id}`, {
+          title: data.title, location: data.location, category: data.category,
+          targetDate: data.targetDate || null, notes: data.notes,
+        });
+        state.editingItemId = null;
+        toast('Idea saved');
+        return route();
       }
       if (form.id === 'item-form') {
         await api('POST', `/api/lists/${listId}/items`, data);
