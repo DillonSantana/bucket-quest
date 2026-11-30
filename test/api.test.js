@@ -914,6 +914,48 @@ describe('leaving, removing and deleting', () => {
   });
 });
 
+describe('levels and monthly streaks', () => {
+  const util = require('../server/util');
+
+  test('a streak counts consecutive months, and a quiet current month does not break it', () => {
+    const may = new Date(Date.UTC(2027, 4, 15));
+    assert.equal(util.monthStreak(['2027-03', '2027-04', '2027-05'], may).streak, 3);
+    assert.equal(util.monthStreak(['2027-03', '2027-04'], may).streak, 2);
+    assert.equal(util.monthStreak(['2027-02'], may).streak, 0);
+    assert.equal(util.monthStreak(['2027-05'], may).currentActive, true);
+  });
+
+  test('the last six months are returned for the dots', () => {
+    const r = util.monthStreak(['2027-05'], new Date(Date.UTC(2027, 4, 15)));
+    assert.equal(r.recent.length, 6);
+    assert.equal(r.recent.at(-1).key, '2027-05');
+    assert.equal(r.recent.at(-1).active, true);
+  });
+
+  test('every 50 XP is a new level, with 10 XP per idea done and 2 per idea added', () => {
+    assert.deepEqual(util.listProgress(0, 0), { xp: 0, level: 1, xpIntoLevel: 0, xpPerLevel: 50 });
+    const p = util.listProgress(3, 5);
+    assert.equal(p.xp, 40);
+    assert.equal(p.level, 1);
+    assert.equal(util.listProgress(4, 5).level, 2);
+  });
+
+  test('the streak counts ideas you completed, and lists report their level', async () => {
+    const u = await registerUser('Streaky');
+    const created = await call('POST', '/api/lists', { token: u.token, body: { name: 'Streak list' } });
+    const item = (await call('POST', `/api/lists/${created.data.id}/items`, { token: u.token, body: { title: 'Finish me' } })).data;
+    await call('PATCH', `/api/items/${item.id}`, { token: u.token, body: { done: true } });
+    const streak = await call('GET', '/api/me/streak', { token: u.token });
+    assert.equal(streak.data.streak, 1);
+    assert.equal(streak.data.currentActive, true);
+    const list = (await call('GET', '/api/lists', { token: u.token })).data.find((l) => l.name === 'Streak list');
+    assert.equal(list.xp, 12);
+    assert.equal(list.level, 1);
+    const other = await registerUser('Idle');
+    assert.equal((await call('GET', '/api/me/streak', { token: other.token })).data.streak, 0);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

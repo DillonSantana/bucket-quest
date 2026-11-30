@@ -9,6 +9,12 @@ const path = require('node:path');
 const { openDb } = require('../server/db');
 
 const DAY = (d) => `${d}T18:00:00.000Z`;
+// An ISO timestamp this many calendar months ago, used for the demo streak.
+const MONTHS_AGO = (n) => {
+  const d = new Date();
+  d.setUTCMonth(d.getUTCMonth() - n, 15);
+  return d.toISOString();
+};
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -73,6 +79,9 @@ const LISTS = [
     items: [
       { title: 'Sunrise hike to Eagle Lake', location: 'Lake Tahoe, California', category: 'outdoors', targetDate: '2027-02-13', done: false, by: 'priya', votes: ['demo'] },
       { title: 'Cabin with a hot tub', location: 'South Lake Tahoe', category: 'travel', done: false, by: 'priya', votes: [], comments: [{ by: 'demo', body: 'Let us check the price first.' }] },
+      { title: 'Snowshoe trail', location: 'Lake Tahoe, California', category: 'outdoors', done: true, doneAgo: 0, by: 'demo', votes: ['priya'] },
+      { title: 'Lodge dinner', location: 'Tahoe City', category: 'food', done: true, doneAgo: 1, by: 'demo', votes: [] },
+      { title: 'Sunset on the lake', location: 'Lake Tahoe, California', category: 'outdoors', done: true, doneAgo: 2, by: 'demo', votes: ['priya'] },
     ],
   },
 ];
@@ -115,10 +124,12 @@ function seedDemo(db) {
 
         for (const item of spec.items) {
           const itemId = Number(run(
-            `INSERT INTO items (list_id, title, location, category, target_date, notes, done, completed_at, created_by)
-             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?)`,
+            `INSERT INTO items (list_id, title, location, category, target_date, notes, done, completed_at, created_by, completed_by)
+             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
             listId, item.title, item.location, item.category, item.targetDate || null,
-            item.done ? 1 : 0, item.done ? DAY(item.targetDate || '2026-01-01') : null, ids[item.by],
+            item.done ? 1 : 0,
+            item.done ? (item.doneAgo !== undefined ? MONTHS_AGO(item.doneAgo) : DAY(item.targetDate || '2026-01-01')) : null,
+            ids[item.by], item.done ? ids[item.by] : null,
           ).lastInsertRowid);
           for (const v of item.votes) run('INSERT OR IGNORE INTO votes (item_id, user_id) VALUES (?, ?)', itemId, ids[v]);
           for (const c of item.comments || []) {

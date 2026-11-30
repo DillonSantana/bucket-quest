@@ -110,6 +110,7 @@ function openDb(file) {
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   addColumnIfMissing(db, 'lists', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'items', 'completed_by', 'completed_by INTEGER');
   return db;
 }
 

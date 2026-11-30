@@ -12,6 +12,7 @@ const { createTravelService, providersFromEnv } = require('./travel');
 const { createPictureService } = require('./pictures');
 const {
   THEMES, HttpError, clean, requireText, parseTargetDate, categoryOf, parseTripQuery,
+  listProgress, monthStreak,
 } = require('./util');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -186,7 +187,8 @@ function createApp({
   function requireItem(userId, itemId) {
     const item = get(
       `SELECT id, list_id AS listId, title, location, category, target_date AS targetDate,
-              notes, done, completed_at AS completedAt, created_by AS createdBy
+              notes, done, completed_at AS completedAt, created_by AS createdBy,
+              completed_by AS completedBy
        FROM items WHERE id = ?`,
       itemId,
     );
@@ -353,7 +355,21 @@ function createApp({
      JOIN list_members me ON me.list_id = l.id AND me.user_id = ?
      ORDER BY l.id DESC`,
     user.id, user.id,
-  ).map((r) => ({ ...r, isOwner: Boolean(r.isOwner), archived: Boolean(r.archived) })));
+  ).map((r) => ({
+    ...r,
+    isOwner: Boolean(r.isOwner),
+    archived: Boolean(r.archived),
+    ...listProgress(r.doneCount, r.itemCount),
+  })));
+
+  add('GET', '/api/me/streak', async ({ user }) => {
+    const months = all(
+      `SELECT DISTINCT strftime('%Y-%m', completed_at) AS month FROM items
+       WHERE completed_by = ? AND done = 1 AND completed_at IS NOT NULL`,
+      user.id,
+    ).map((r) => r.month).filter(Boolean);
+    return monthStreak(months, new Date());
+  });
 
   add('POST', '/api/lists', async ({ body, user }) => {
     const name = requireText(body.name, 'List name', 80);
@@ -399,6 +415,7 @@ function createApp({
       ideas: Number(m.ideas), ideasDone: Number(m.ideasDone),
       votes: Number(m.votes), comments: Number(m.comments),
     }));
+    const items = loadItems(list.id, user.id);
     return {
       id: list.id,
       name: list.name,
@@ -408,7 +425,8 @@ function createApp({
       inviteCode: list.inviteCode,
       isOwner: list.ownerId === user.id,
       members,
-      items: loadItems(list.id, user.id),
+      items,
+      ...listProgress(items.filter((i) => i.done).length, items.length),
     };
   });
 
@@ -447,12 +465,16 @@ function createApp({
       done: 'done' in body ? Boolean(body.done) : Boolean(item.done),
     };
     let completedAt = null;
-    if (next.done) completedAt = item.done ? item.completedAt : new Date().toISOString();
+    let completedBy = null;
+    if (next.done) {
+      completedAt = item.done ? item.completedAt : new Date().toISOString();
+      completedBy = item.done ? item.completedBy : user.id;
+    }
     run(
       `UPDATE items SET title = ?, location = ?, category = ?, target_date = ?,
-                        notes = ?, done = ?, completed_at = ? WHERE id = ?`,
+                        notes = ?, done = ?, completed_at = ?, completed_by = ? WHERE id = ?`,
       next.title, next.location, next.category, next.targetDate,
-      next.notes, next.done ? 1 : 0, completedAt, item.id,
+      next.notes, next.done ? 1 : 0, completedAt, completedBy, item.id,
     );
     return loadItem(item.id, user.id);
   });

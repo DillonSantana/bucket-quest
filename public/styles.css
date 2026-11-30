@@ -604,3 +604,40 @@ textarea { min-height: 80px; resize: vertical; }
 .link-btn.danger { color: var(--red); }
 .category-filters { margin-top: 8px; }
 .category-filters .btn { font-size: 0.8rem; }
+
+/* Streak strip and levels */
+.streak {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px;
+  margin-top: 16px; padding: 16px 20px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.streak-head { min-width: 0; }
+.streak-count { margin: 0; font-family: var(--font-display); font-size: 1.35rem; color: var(--ink); }
+.streak-count b { color: var(--saffron-ink); font-variant-numeric: tabular-nums; }
+.streak-head .small { margin: 2px 0 0; }
+.streak-months { list-style: none; display: flex; gap: 8px; margin: 0; padding: 0; }
+.streak-months li {
+  display: grid; place-items: center; min-width: 52px; height: 52px; padding: 0 6px;
+  border-radius: 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 0.82rem; font-weight: 600;
+}
+.streak-months li.on {
+  border: 1px solid var(--route); background: var(--route-tint); color: var(--route-deep);
+}
+.level {
+  font-size: 0.8rem; font-weight: 700; padding: 2px 9px; border-radius: 6px;
+  background: var(--saffron-tint); color: var(--saffron-ink);
+}
+
+/* Completing an idea: a quick pop on the check mark */
+.item.celebrate .check { animation: check-pop 0.5s ease-out; }
+@keyframes check-pop {
+  0% { transform: scale(0.6); }
+  55% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+@media (max-width: 560px) {
+  .streak-months li { min-width: 0; flex: 1; height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .item.celebrate .check { animation: none; }
+}

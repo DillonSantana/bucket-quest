@@ -19,6 +19,7 @@
     aiRequest: '',
     eventIdeas: [],
     category: 'all',
+    celebrateId: null,
     editingItemId: null,
     pickedListId: null,
   };
@@ -47,7 +48,7 @@
   // Sounds for messages: errors buzz, celebrations chime, saves ding, everything else taps.
   function soundFor(message, isError) {
     if (isError) return 'boop';
-    if (/created|joined|now friends|accepted/i.test(message)) return 'chime';
+    if (/created|joined|now friends|accepted|\+\d+ XP/i.test(message)) return 'chime';
     if (/photo/i.test(message)) return 'shutter';
     if (/added|event|moved|saved|copied/i.test(message)) return 'ding';
     return 'tap';
@@ -234,13 +235,32 @@
 
   // ---------- lists ----------
 
+  function streakStrip(s) {
+    const words = s.streak === 1 ? 'month' : 'months';
+    const note = s.streak === 0
+      ? 'Finish one idea this month to start a streak.'
+      : s.currentActive
+        ? 'Nice. Finish one more idea before the month ends to keep it going.'
+        : 'Finish one idea this month to keep your streak going.';
+    return `
+      <section class="streak" aria-label="Your monthly streak">
+        <div class="streak-head">
+          <p class="streak-count"><b>${s.streak}</b> ${words} in a row</p>
+          <p class="muted small">${note}</p>
+        </div>
+        <ol class="streak-months">
+          ${s.recent.map((m) => `<li class="${m.active ? 'on' : ''}" title="${esc(m.label)}${m.active ? ': ideas done' : ''}"><span>${esc(m.label)}</span></li>`).join('')}
+        </ol>
+      </section>`;
+  }
+
   function listCard(list) {
     const pct = list.itemCount ? Math.round((list.doneCount / list.itemCount) * 100) : 0;
     return `
       <a class="list-card ${list.archived ? 'is-past' : 'is-current'}" href="#/lists/${list.id}">
         <div class="list-card-top">
           <span class="chip">${esc(THEME_LABELS[list.theme] || 'Mixed')}</span>
-          ${list.isOwner ? '<span class="muted small">You own it</span>' : ''}
+          <span class="level" title="${list.xp} XP in total">Level ${list.level}</span>
         </div>
         <h3>${esc(list.name)}</h3>
         <p class="muted">${esc(list.description || 'No description yet')}</p>
@@ -254,7 +274,10 @@
 
   async function renderLists() {
     app.innerHTML = '<div class="loading">Loading your lists…</div>';
-    const lists = await api('GET', '/api/lists');
+    const [lists, streak] = await Promise.all([
+      api('GET', '/api/lists'),
+      api('GET', '/api/me/streak').catch(() => null),
+    ]);
     const current = lists.filter((l) => !l.archived);
     const past = lists.filter((l) => l.archived);
 
@@ -283,6 +306,7 @@
     app.innerHTML = `
       ${pageHead('Your lists', 'Trips and events your group is planning.',
         '<button class="btn primary" type="button" data-act="toggle-new-list">New list</button>')}
+      ${streak ? streakStrip(streak) : ''}
 
       <div id="new-list-form-wrap" class="hidden">
         ${panel('Start a new list', 'Give it a name. You can add ideas and invite friends next.', `
@@ -371,7 +395,7 @@
       </li>`;
     }
     return `
-      <li class="item ${item.done ? 'done' : ''}" data-id="${item.id}" data-done="${item.done ? 1 : 0}">
+      <li class="item ${item.done ? 'done' : ''} ${state.celebrateId === item.id ? 'celebrate' : ''}" data-id="${item.id}" data-done="${item.done ? 1 : 0}">
         <button class="check" type="button" data-act="toggle-done"
                 aria-label="${item.done ? 'Mark as not done' : 'Mark as done'}">${item.done ? '✓' : ''}</button>
         <div class="item-body">
@@ -495,7 +519,7 @@
             ? `<div class="route-track" role="img" aria-label="${doneCount} of ${total} ideas done">${list.items.map((i) => `<b class="${i.done ? 'on' : ''}"></b>`).join('')}</div>`
             : `<div class="progress" role="img" aria-label="${pct}% done"><span style="width:${pct}%"></span></div>`}
           <div class="row between small">
-            <span class="muted">${doneCount} of ${total} done</span>
+            <span class="muted">${doneCount} of ${total} done · Level ${list.level}, ${list.xpIntoLevel} of ${list.xpPerLevel} XP</span>
             ${aiPill(ai)}
           </div>
         </div>`, { tone: 'panel-overview' })}
@@ -937,6 +961,12 @@
   async function route() {
     clearLoaders();
     await routeScreen();
+    // Play the pop once: clear the marker so later re-renders stay still.
+    state.celebrateId = null;
+    // Remove the class once the pop has finished, so it plays fully and does not replay on later renders.
+    setTimeout(() => {
+      document.querySelectorAll('.item.celebrate').forEach((el) => el.classList.remove('celebrate'));
+    }, 700);
   }
 
   // ---------- events ----------
@@ -961,10 +991,17 @@
         case 'toggle-item-form':
           document.getElementById('item-form-wrap').classList.toggle('hidden');
           return;
-        case 'toggle-done':
-          if (window.Sfx) Sfx.play('tick');
-          await api('PATCH', `/api/items/${itemId}`, { done: itemEl.dataset.done !== '1' });
+        case 'toggle-done': {
+          const finishing = itemEl.dataset.done !== '1';
+          if (finishing) {
+            state.celebrateId = itemId;
+          } else if (window.Sfx) {
+            Sfx.play('tick');
+          }
+          const updated = await api('PATCH', `/api/items/${itemId}`, { done: finishing });
+          if (finishing) toast(`Done! +10 XP for ${updated.title}`);
           return route();
+        }
         case 'vote':
           if (window.Sfx) Sfx.play('pop');
           await api('POST', `/api/items/${itemId}/vote`);

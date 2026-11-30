@@ -45,7 +45,55 @@ function parseTripQuery(body) {
   return { origin, destination, departDate, returnDate, guests };
 }
 
+const XP_PER_DONE = 10;
+const XP_PER_IDEA = 2;
+const XP_PER_LEVEL = 50;
+
+/** XP a list has earned: ideas done and ideas added. Every 50 XP is a new level. */
+function listProgress(done, total) {
+  const xp = done * XP_PER_DONE + total * XP_PER_IDEA;
+  return {
+    xp,
+    level: Math.floor(xp / XP_PER_LEVEL) + 1,
+    xpIntoLevel: xp % XP_PER_LEVEL,
+    xpPerLevel: XP_PER_LEVEL,
+  };
+}
+
+const monthKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+
+/**
+ * Consecutive calendar months with at least one idea done (months are 'YYYY-MM').
+ * Counts back from this month. If this month has nothing yet, the streak still counts from last month.
+ * Also returns the last six months for display.
+ */
+function monthStreak(activeKeys, now = new Date()) {
+  const active = new Set(activeKeys);
+  const thisMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const cursor = new Date(thisMonth);
+  if (!active.has(monthKey(cursor))) cursor.setUTCMonth(cursor.getUTCMonth() - 1);
+  let streak = 0;
+  while (active.has(monthKey(cursor))) {
+    streak += 1;
+    cursor.setUTCMonth(cursor.getUTCMonth() - 1);
+  }
+  const recent = [];
+  for (let i = 5; i >= 0; i -= 1) {
+    const d = new Date(thisMonth);
+    d.setUTCMonth(thisMonth.getUTCMonth() - i);
+    recent.push({
+      key: monthKey(d),
+      label: d.toLocaleString('en', { month: 'short', timeZone: 'UTC' }),
+      active: active.has(monthKey(d)),
+    });
+  }
+  return { streak, recent, currentActive: active.has(monthKey(thisMonth)) };
+}
+
 module.exports = {
+  listProgress,
+  monthStreak,
+  monthKey,
   CATEGORIES,
   THEMES,
   HttpError,
