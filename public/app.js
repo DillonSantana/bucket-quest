@@ -25,6 +25,7 @@
   };
 
   const app = document.getElementById('app');
+  const rail = document.getElementById('rail');
   const session = document.getElementById('session');
 
   // ---------- small utilities ----------
@@ -940,6 +941,7 @@
       : person ? 'friends'
       : hash.startsWith('/profile') ? 'profile' : 'lists';
     setActiveTab(tab);
+    state.tab = tab;
     if (person) {
       try { return await renderPerson(Number(person[1])); } catch (err) {
         app.innerHTML = `<div class="panel"><div class="panel-body"><p>${esc(err.message)}</p></div></div>`;
@@ -964,9 +966,54 @@
     }
   }
 
+  // ---------- yearly goal and bottle (right-hand panel) ----------
+
+  const BALL_LIMIT = 60;
+
+  function bottleHtml(done, target, year) {
+    const shown = Math.min(done, BALL_LIMIT);
+    const extra = done - shown;
+    const balls = Array.from({ length: shown }, (_, i) => `<i class="ball b${i % 4}"></i>`).join('');
+    const headline = target
+      ? `${done} of ${target} ideas done`
+      : `Set your ${year} goal`;
+    const message = target
+      ? (done >= target ? 'Goal reached. Set a bigger one for next year.' : `${target - done} more to go.`)
+      : 'Finish an idea and it drops into the bottle.';
+    return `
+      <div class="rail-card">
+        <p class="rail-year muted small">${year}</p>
+        <h2 class="rail-goal">${esc(headline)}</h2>
+        <form id="goal-form" class="goal-form">
+          <label>Ideas to finish this year
+            <input name="target" type="number" min="1" max="500" step="1" placeholder="For example, 20" value="${target || ''}">
+          </label>
+          <button class="btn small primary" type="submit">Save goal</button>
+        </form>
+        <div class="bottle" role="img" aria-label="${done} ideas finished${target ? ` out of ${target}` : ''}">
+          <span class="bottle-neck" aria-hidden="true"><span class="cork"></span></span>
+          <div class="bottle-body" aria-hidden="true"><div class="balls">${balls}</div></div>
+        </div>
+        <p class="rail-note muted small">${esc(message)}${extra > 0 ? ` Plus ${extra} more not drawn.` : ''}</p>
+      </div>`;
+  }
+
+  async function renderRail(tab) {
+    if (!state.token || !state.user || tab === 'friends') {
+      rail.classList.add('hidden');
+      rail.innerHTML = '';
+      return;
+    }
+    const goal = await api('GET', '/api/me/goal').catch(() => null);
+    if (!goal) { rail.classList.add('hidden'); return; }
+    rail.innerHTML = bottleHtml(goal.done, goal.target, goal.year);
+    rail.classList.remove('hidden');
+  }
+
   async function route() {
     clearLoaders();
     await routeScreen();
+    await renderRail(state.tab);
     // Play the pop once: clear the marker so later re-renders stay still.
     state.celebrateId = null;
     // Remove the class once the pop has finished, so it plays fully and does not replay on later renders.
@@ -1297,6 +1344,24 @@
     if (e.target.closest('[data-act="toggle-sound"]')) {
       if (window.Sfx) Sfx.toggle();
       renderSession();
+    }
+  });
+
+  // The goal form lives in the right-hand panel, outside the main content.
+  rail.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'goal-form') return;
+    e.preventDefault();
+    const raw = new FormData(e.target).get('target');
+    const submit = e.target.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      await api('PUT', '/api/me/goal', { target: raw === '' || raw === null ? null : Number(raw) });
+      toast(raw === '' ? 'Goal cleared' : `Goal saved: ${raw} ideas this year`);
+      await route();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      if (submit) submit.disabled = false;
     }
   });
 

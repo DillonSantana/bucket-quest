@@ -372,6 +372,33 @@ function createApp({
     ...listProgress(r.doneCount, r.itemCount),
   })));
 
+  // Yearly goal: how many ideas you want to finish in a calendar year.
+  const goalFor = (user) => {
+    const year = String(new Date().getUTCFullYear());
+    const row = get(
+      `SELECT COUNT(*) AS n FROM items
+       WHERE completed_by = ? AND done = 1 AND strftime('%Y', completed_at) = ?`,
+      user.id, year,
+    );
+    const stored = get('SELECT yearly_goal AS target FROM users WHERE id = ?', user.id);
+    return { year: Number(year), target: stored?.target ?? null, done: Number(row.n) };
+  };
+
+  add('GET', '/api/me/goal', async ({ user }) => goalFor(user));
+
+  add('PUT', '/api/me/goal', async ({ body, user }) => {
+    const raw = body.target;
+    let target = null;
+    if (raw !== null && raw !== '' && raw !== undefined) {
+      target = Number(raw);
+      if (!Number.isInteger(target) || target < 1 || target > 500) {
+        throw new HttpError(400, 'Choose a goal between 1 and 500 ideas');
+      }
+    }
+    run('UPDATE users SET yearly_goal = ? WHERE id = ?', target, user.id);
+    return goalFor(user);
+  });
+
   add('GET', '/api/me/streak', async ({ user }) => {
     const months = all(
       `SELECT DISTINCT strftime('%Y-%m', completed_at) AS month FROM items

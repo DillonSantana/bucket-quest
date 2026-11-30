@@ -980,6 +980,34 @@ describe("friends can see each other's streak", () => {
   });
 });
 
+describe('yearly goal', () => {
+  test('set a goal, see this year\'s finished ideas, and ignore last year\'s', async () => {
+    const u = await registerUser('Goalie');
+    const created = await call('POST', '/api/lists', { token: u.token, body: { name: 'Goal list' } });
+    const a = (await call('POST', `/api/lists/${created.data.id}/items`, { token: u.token, body: { title: 'This year' } })).data;
+    const b = (await call('POST', `/api/lists/${created.data.id}/items`, { token: u.token, body: { title: 'Last year' } })).data;
+    await call('PATCH', `/api/items/${a.id}`, { token: u.token, body: { done: true } });
+    await call('PATCH', `/api/items/${b.id}`, { token: u.token, body: { done: true } });
+    db.prepare("UPDATE items SET completed_at = '2001-06-01T10:00:00.000Z' WHERE id = ?").run(b.id);
+
+    let r = await call('PUT', '/api/me/goal', { token: u.token, body: { target: 12 } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.target, 12);
+    assert.equal(r.data.done, 1, 'only this year counts');
+    assert.equal(r.data.year, new Date().getUTCFullYear());
+    assert.equal((await call('GET', '/api/me/goal', { token: u.token })).data.target, 12);
+  });
+
+  test('goals must be a whole number between 1 and 500, or cleared', async () => {
+    const u = await registerUser('Picky');
+    assert.equal((await call('PUT', '/api/me/goal', { token: u.token, body: { target: 0 } })).status, 400);
+    assert.equal((await call('PUT', '/api/me/goal', { token: u.token, body: { target: 2.5 } })).status, 400);
+    assert.equal((await call('PUT', '/api/me/goal', { token: u.token, body: { target: 501 } })).status, 400);
+    const cleared = await call('PUT', '/api/me/goal', { token: u.token, body: { target: null } });
+    assert.equal(cleared.data.target, null);
+  });
+});
+
 describe('static files', () => {
   test('serves the single-page app at /', async () => {
     const res = await fetch(`${base}/`);

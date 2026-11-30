@@ -32,7 +32,7 @@ Group trips and event plans die in group chats. Ideas get buried, nobody knows w
 | Ideas | Add (title, place, category, target date, notes); edit via API; mark done or undone; delete (creator or owner) |
 | Collaboration | Votes (toggle 👍); comments per idea; progress bar; filter All / To do / Done |
 | AI assistant | Health pill (ready / model missing / offline); "Get ideas" returns 5 suggestions with one-click add; "Tips" per idea (summary, tips, best time, budget hint) |
-| Quality | 65 automated tests (API, permissions, sign-in throttling, AI failure paths, Ollama client, demo seeding); responsive layout; light and dark theme |
+| Quality | 67 automated tests (API, permissions, sign-in throttling, AI failure paths, Ollama client, demo seeding); responsive layout; light and dark theme |
 
 ### 3.2 Post-MVP backlog (prioritised)
 
