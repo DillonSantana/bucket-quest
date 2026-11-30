@@ -115,19 +115,132 @@
   }
   const tipVisible = (id) => !readDismissed().includes(id);
 
-  // One Escort bubble per screen. Pass the tip id, or '' for none.
+  // Screens announce their tip by calling escort(id). Escort itself is the floating avatar below.
   function escort(id) {
-    if (!id || !TIPS[id] || !tipVisible(id)) return '';
-    return `
-      <aside class="escort" role="note" aria-label="Tip from Escort">
-        ${ESCORT_SVG}
-        <div class="escort-say">
-          <span class="escort-name">Escort</span>
-          <p>${esc(TIPS[id])}</p>
-          <button class="escort-dismiss" type="button" data-act="dismiss-tip" data-tip="${id}">Got it</button>
-        </div>
-      </aside>`;
+    state.escortTip = id || null;
+    return '';
   }
+
+  // ---------- Escort: a floating avatar that bounces around the screen ----------
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pet = document.createElement('div');
+  pet.id = 'escort';
+  pet.className = 'escort-pet';
+  pet.innerHTML = `
+    <button class="escort-face" type="button" aria-label="Escort: show the tip for this screen" aria-expanded="false">${ESCORT_SVG}</button>
+    <div class="escort-bubble" role="note" hidden>
+      <span class="escort-name">Escort</span>
+      <p></p>
+      <button class="escort-dismiss" type="button" data-escort-dismiss>Got it</button>
+    </div>`;
+  document.body.appendChild(pet);
+  const petFace = pet.querySelector('.escort-face');
+  const petBubble = pet.querySelector('.escort-bubble');
+  const petText = petBubble.querySelector('p');
+  const pos = { x: 0, y: 0, vx: 70, vy: 52 };
+  let petPaused = false;
+  let petTipOpenedFor = null;
+  let petOpenedUntil = 0;
+  let petBubbleOpen = false;
+
+  function placePetStart() {
+    pos.x = Math.max(12, innerWidth - 110);
+    pos.y = Math.max(80, innerHeight - 170);
+  }
+  placePetStart();
+
+  function setBubble(open) {
+    petBubbleOpen = open;
+    petBubble.hidden = !open;
+    petFace.setAttribute('aria-expanded', String(open));
+    petPaused = open || petHover;
+  }
+  let petHover = false;
+
+  // Refresh Escort's text for the current screen. A new tip opens the bubble once, briefly.
+  function syncEscort() {
+    const id = state.escortTip;
+    const hasTip = Boolean(id && TIPS[id] && tipVisible(id));
+    if (hasTip) {
+      petText.textContent = TIPS[id];
+      if (petTipOpenedFor !== id) {
+        petTipOpenedFor = id;
+        setBubble(true);
+        petOpenedUntil = performance.now() + 9000;
+      }
+    } else {
+      petText.textContent = id ? 'Got it. I will be back when there is something new to point out.'
+        : 'Nothing to add on this screen. Click me any time for help.';
+      if (!petBubbleOpen) petTipOpenedFor = null;
+    }
+    pet.querySelector('.escort-dismiss').hidden = !hasTip;
+  }
+
+  petFace.addEventListener('click', () => {
+    const id = state.escortTip;
+    if (id) petTipOpenedFor = id;
+    setBubble(!petBubbleOpen);
+    petOpenedUntil = petBubbleOpen ? performance.now() + 12000 : 0;
+    if (!petBubbleOpen) petOpenedUntil = 0;
+    syncEscort();
+  });
+  petBubble.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-escort-dismiss]')) return;
+    dismissTip(state.escortTip);
+    setBubble(false);
+    syncEscort();
+    route();
+  });
+  // Hover pauses Escort. The wrapper ignores pointers, so listen on the avatar and the bubble.
+  let hoverCount = 0;
+  const hoverOn = () => { hoverCount += 1; petHover = true; petPaused = true; };
+  const hoverOff = () => { hoverCount = Math.max(0, hoverCount - 1); petHover = hoverCount > 0; petPaused = petBubbleOpen || petHover; };
+  petFace.addEventListener('pointerenter', hoverOn);
+  petFace.addEventListener('pointerleave', hoverOff);
+  petBubble.addEventListener('pointerenter', hoverOn);
+  petBubble.addEventListener('pointerleave', hoverOff);
+
+  let petSquash = 0;
+  function bounce(axis) {
+    petSquash = performance.now();
+    if (axis === 'x') pos.vx = -pos.vx; else pos.vy = -pos.vy;
+    pet.classList.remove('squash');
+    void pet.offsetWidth;
+    pet.classList.add('squash');
+  }
+
+  let petLast = performance.now();
+  function petStep(now) {
+    const dt = Math.min(0.05, (now - petLast) / 1000);
+    petLast = now;
+    if (petBubbleOpen && petOpenedUntil && now > petOpenedUntil) setBubble(false);
+
+    const w = pet.offsetWidth || 64;
+    const h = pet.offsetHeight || 64;
+    const minY = 64;
+    const maxX = innerWidth - w - 8;
+    const maxY = innerHeight - h - 8;
+    if (!petPaused && !reduceMotion) {
+      pos.x += pos.vx * dt;
+      pos.y += pos.vy * dt;
+      if (pos.x < 8) { pos.x = 8; bounce('x'); }
+      if (pos.x > maxX) { pos.x = Math.max(8, maxX); bounce('x'); }
+      if (pos.y < minY) { pos.y = minY; bounce('y'); }
+      if (pos.y > maxY) { pos.y = Math.max(minY, maxY); bounce('y'); }
+    }
+    // A small hop on top of the travel, so it reads as bouncing rather than sliding.
+    const hop = reduceMotion || petPaused ? 0 : Math.abs(Math.sin(now / 260)) * -8;
+    pet.style.transform = `translate(${pos.x.toFixed(1)}px, ${(pos.y + hop).toFixed(1)}px)`;
+    pet.classList.toggle('flip', pos.x > innerWidth / 2);
+    pet.classList.toggle('hidden', !state.token && !state.user && !state.escortTip);
+    requestAnimationFrame(petStep);
+  }
+  requestAnimationFrame(petStep);
+  window.addEventListener('resize', () => {
+    pos.x = Math.min(pos.x, innerWidth - 72);
+    pos.y = Math.min(pos.y, innerHeight - 72);
+  });
 
   // ---------- layout helpers ----------
 
@@ -248,7 +361,11 @@
           ? panel('Current', `${current.length} in progress`, `<div class="grid">${current.map(listCard).join('')}</div>`)
           : '',
         past.length
-          ? panel('Past', 'Archived trips and events', `<div class="grid">${past.map(listCard).join('')}</div>`)
+          ? panel('Past', 'Archived trips and events', `<div class="compact">${past.map((l) => `
+              <a class="compact-row" href="#/lists/${l.id}">
+                <span>${esc(l.name)}</span>
+                <span class="muted small">${l.doneCount} of ${l.itemCount} done</span>
+              </a>`).join('')}</div>`)
           : '',
       ].join('')
       : emptyBlock;
@@ -425,7 +542,9 @@
           </div>
         </div>
         <div class="progress-block">
-          <div class="progress" role="img" aria-label="${pct}% done"><span style="width:${pct}%"></span></div>
+          ${total && total <= 24
+            ? `<div class="route-track" role="img" aria-label="${doneCount} of ${total} ideas done">${list.items.map((i) => `<b class="${i.done ? 'on' : ''}"></b>`).join('')}</div>`
+            : `<div class="progress" role="img" aria-label="${pct}% done"><span style="width:${pct}%"></span></div>`}
           <div class="row between small">
             <span class="muted">${doneCount} of ${total} done</span>
             ${aiPill(ai)}
@@ -479,7 +598,7 @@
             </label>
           </div>
           <button class="btn" type="submit">Add to list</button>
-        </form>`)}
+        </form>`, { tone: 'panel-invite' })}
 
       ${panel(`Photo album (${photos.length})`, 'Shared with everyone on this list', `
         <div class="row between">
@@ -582,7 +701,7 @@
     return `
       <div class="row source-row">${sourceBadges(r.sources)}</div>
       ${panel('AI summary', 'Written from the results below. It does not search the web.', `<div class="ios-group">${analysis}</div>`)}
-      ${panel('Flights', '', `<div class="ios-group">${flights}</div>`)}
+      ${panel('Flights', 'Tap Add to list to keep one.', `<div class="ios-group boarding">${flights}</div>`)}
       ${panel('Hotels', '', `<div class="ios-group">${hotels}</div>`)}`;
   }
 
@@ -624,7 +743,8 @@
     const hasLists = lists.length > 0;
     const ideas = state.eventIdeas.length
       ? `<div class="suggestions">${state.eventIdeas.map((s, i) => `
-          <div class="suggestion">
+          <div class="suggestion poster">
+            <span class="poster-band" aria-hidden="true"></span>
             <span class="chip accent">Event</span>
             <b>${esc(s.title)}</b>
             <span class="muted small">${esc(s.location)}</span>
@@ -767,7 +887,7 @@
     } catch { /* storage unavailable: fine */ }
   }
 
-  async function route() {
+  async function routeScreen() {
     renderSession();
     // Demo auto sign-in: skipped after an explicit sign-out until the tab is closed.
     if (!state.token && !wasSignedOut()) {
@@ -814,6 +934,12 @@
     } catch (err) {
       app.innerHTML = `<div class="panel"><div class="panel-body"><p>${esc(err.message)}</p><p><a href="#/lists">Back to your lists</a></p></div></div>`;
     }
+  }
+
+  async function route() {
+    state.escortTip = null;
+    await routeScreen();
+    syncEscort();
   }
 
   // ---------- events ----------

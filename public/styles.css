@@ -399,3 +399,127 @@ textarea { min-height: 80px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ===================================================================
+   Escort: one floating avatar that bounces around the screen
+   =================================================================== */
+.escort-pet {
+  position: fixed; left: 0; top: 0; z-index: 60;
+  width: 64px; pointer-events: none; will-change: transform;
+}
+.escort-pet[hidden], .escort-pet.hidden { display: none; }
+.escort-face {
+  pointer-events: auto;
+  display: block; width: 64px; height: 64px; padding: 0; border: 0;
+  background: none; cursor: pointer; border-radius: 50%;
+  filter: drop-shadow(0 6px 10px rgba(20, 33, 61, 0.22));
+}
+.escort-face svg { width: 100%; height: 100%; display: block; transition: transform 0.2s ease; }
+.escort-face:hover svg { transform: scale(1.07); }
+.escort-face:focus-visible { outline: 3px solid var(--saffron); outline-offset: 4px; }
+.escort-pet.squash .escort-face svg { animation: escort-squash 0.36s ease-out; }
+@keyframes escort-squash {
+  0% { transform: scale(1.14, 0.86); }
+  45% { transform: scale(0.94, 1.08); }
+  100% { transform: scale(1); }
+}
+.escort-bubble {
+  pointer-events: auto;
+  position: absolute; bottom: 76px; left: 0;
+  width: min(280px, 78vw);
+  padding: 14px 16px 12px;
+  background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(20, 33, 61, 0.2);
+  animation: escort-pop 0.24s ease-out both;
+}
+.escort-pet.flip .escort-bubble { left: auto; right: 0; }
+.escort-bubble .escort-name { font-family: var(--font-display); font-weight: 600; color: var(--saffron-ink); }
+.escort-bubble p { margin: 4px 0 10px; font-size: 0.95rem; }
+.escort-bubble .escort-dismiss { color: var(--saffron-ink); }
+@keyframes escort-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .escort-pet.squash .escort-face svg, .escort-bubble { animation: none; }
+}
+@media (max-width: 560px) {
+  .escort-pet { width: 52px; }
+  .escort-face { width: 52px; height: 52px; }
+}
+
+/* ===================================================================
+   Sections, each with its own look
+   =================================================================== */
+
+/* List overview: a ticket with a route line */
+.panel-overview { border-top: 4px solid var(--route); }
+.route-track { display: flex; align-items: center; flex-wrap: wrap; gap: 0; margin: 4px 0 2px; }
+.route-track b {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 2px solid var(--route); background: var(--paper);
+  box-sizing: border-box; transition: background 0.25s ease;
+}
+.route-track b + b { margin-left: 0; }
+.route-track b:not(:first-child) { box-shadow: -18px 0 0 -6px var(--line); }
+.route-track b.on { background: var(--route); }
+.invite-box { border-left: 2px dashed var(--line); padding-left: 18px; }
+
+/* Ideas: a ruled notebook checklist, not cards */
+.items { gap: 0; background: none; }
+.item {
+  background: none; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; padding: 14px 6px; box-shadow: none;
+}
+.item:first-child { border-top: 1px solid var(--line); }
+.item:hover { background: color-mix(in srgb, var(--route-tint) 55%, transparent); }
+.item .check { width: 24px; height: 24px; }
+.item.done .item-title { color: var(--muted); }
+
+/* Photos: polaroid prints */
+.photo-grid { gap: 18px 16px; padding: 6px 2px 2px; }
+.photo {
+  background: #fdfdfb; border: 0; border-radius: 3px;
+  padding: 8px 8px 12px; box-shadow: 0 2px 6px rgba(20, 33, 61, 0.14);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.photo:nth-child(odd) { transform: rotate(-1.4deg); }
+.photo:nth-child(even) { transform: rotate(1.1deg); }
+.photo:hover { transform: rotate(0deg) translateY(-3px); box-shadow: 0 10px 18px rgba(20, 33, 61, 0.2); }
+.photo img { border-radius: 2px; }
+.photo figcaption { padding: 8px 2px 0; font-family: var(--font-display); font-size: 0.92rem; color: var(--ink); }
+.photo .btn { margin: 6px 0 0; }
+@media (prefers-reduced-motion: reduce) { .photo { transition: none; } }
+
+/* Travel: flights as boarding passes */
+.boarding .result-row {
+  position: relative; border-top: 1px dashed var(--line);
+  padding-left: 22px;
+}
+.boarding .result-row::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--route);
+}
+.boarding .price { font-family: var(--font-display); font-size: 1.15rem; color: var(--ink); }
+
+/* Events: posters */
+.poster { position: relative; overflow: hidden; padding-top: 0; }
+.poster-band {
+  display: block; height: 10px; margin: 0 -12px 8px;
+  background: repeating-linear-gradient(90deg, var(--saffron) 0 18px, var(--route) 18px 36px);
+}
+.poster b { font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; }
+
+/* Past lists: a quiet compact list */
+.compact { display: grid; gap: 0; }
+.compact-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: 10px 2px; border-bottom: 1px solid var(--line);
+  text-decoration: none; color: var(--ink-2);
+}
+.compact-row:last-child { border-bottom: 0; }
+.compact-row:hover span:first-child { color: var(--route-deep); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Invite: a lighter, dashed strip rather than a full panel */
+.panel-invite { background: transparent; border: 1px dashed var(--muted); box-shadow: none; }
+.panel-invite h2 { font-size: 1.05rem; }
